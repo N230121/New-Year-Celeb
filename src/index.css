@@ -19,16 +19,29 @@
     font-family: var(--font-sans);
     scroll-behavior: smooth;
     color-scheme: dark;
+    width: 100%;
+    max-width: 100%;
+    overflow-x: clip;
+    -webkit-text-size-adjust: 100%;
+    text-size-adjust: 100%;
   }
 
   body {
     min-height: 100svh;
+    width: 100%;
+    max-width: 100%;
     overflow-x: clip;
     background:
       radial-gradient(circle at 18% 12%, rgba(245, 208, 122, 0.14), transparent 38%),
       radial-gradient(circle at 82% 18%, rgba(34, 211, 238, 0.12), transparent 36%),
       radial-gradient(circle at 50% 90%, rgba(99, 102, 241, 0.12), transparent 45%),
       linear-gradient(180deg, #040714 0%, #070d23 48%, #040612 100%);
+  }
+
+  #root {
+    width: 100%;
+    max-width: 100%;
+    overflow-x: clip;
   }
 
   button,

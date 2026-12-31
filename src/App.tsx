@@ -20,12 +20,19 @@ import { fireSubtleSparkle } from './lib/confetti'
 import {
   ALLOWED_DOMAIN,
   APP_FULL_NAME,
+  BOY_ROLL_NUMBERS,
   CONTRIBUTION_AMOUNT_INR,
   CR_EMAIL,
   CR_STUDENT_ID,
 } from './lib/constants'
 import { isSupabaseConfigured, supabase } from './lib/supabase'
-import type { AuthStatus, FundSummary, StudentRecord, UserProfile } from './types/app'
+import type {
+  AuthStatus,
+  FundSummary,
+  StudentGender,
+  StudentRecord,
+  UserProfile,
+} from './types/app'
 
 function sortStudentsNaturally(rows: StudentRecord[]): StudentRecord[] {
   return [...rows].sort((a, b) =>
@@ -40,6 +47,40 @@ function isStrictCr(profile: UserProfile | null): boolean {
     profile.student_id === CR_STUDENT_ID &&
     normalizeEmail(profile.email) === CR_EMAIL
   )
+}
+
+function deriveSummaryFromStudents(list: StudentRecord[]): FundSummary {
+  let paidCount = 0
+  let totalCollected = 0
+  let boysTotal = 0
+  let boysPaid = 0
+  let girlsTotal = 0
+  let girlsPaid = 0
+
+  for (const s of list) {
+    const isPaid = s.amount_paid > 0 || s.has_paid
+    if (isPaid) {
+      paidCount += 1
+      totalCollected += s.amount_paid > 0 ? s.amount_paid : CONTRIBUTION_AMOUNT_INR
+    }
+    if (s.gender === 'M') {
+      boysTotal += 1
+      if (isPaid) boysPaid += 1
+    } else {
+      girlsTotal += 1
+      if (isPaid) girlsPaid += 1
+    }
+  }
+
+  return {
+    total_students: list.length,
+    paid_count: paidCount,
+    total_collected: totalCollected,
+    boys_total: boysTotal,
+    boys_paid: boysPaid,
+    girls_total: girlsTotal,
+    girls_paid: girlsPaid,
+  }
 }
 
 export function App() {
@@ -82,10 +123,17 @@ export function App() {
       const payload = data as Partial<FundSummary> | null
       if (!payload || typeof payload.total_students !== 'number') return
       const paidCount = Number(payload.paid_count ?? 0)
+      const totalStudents = Number(payload.total_students)
       setSummary({
-        total_students: Number(payload.total_students),
+        total_students: totalStudents,
         paid_count: paidCount,
         total_collected: Number(payload.total_collected ?? paidCount * CONTRIBUTION_AMOUNT_INR),
+        boys_total: Number(payload.boys_total ?? BOY_ROLL_NUMBERS.size),
+        boys_paid: Number(payload.boys_paid ?? 0),
+        girls_total: Number(
+          payload.girls_total ?? Math.max(0, totalStudents - BOY_ROLL_NUMBERS.size),
+        ),
+        girls_paid: Number(payload.girls_paid ?? 0),
       })
     } finally {
       setSummaryLoading(false)
@@ -100,22 +148,44 @@ export function App() {
     try {
       const { data, error } = await supabase
         .from('students')
-        .select('student_id, roll_no, email, name, has_paid, updated_at')
+        .select('student_id, roll_no, email, name, gender, has_paid, amount_paid, updated_at')
         .order('roll_no', { ascending: true })
 
       if (error) throw error
-      const list = sortStudentsNaturally((data ?? []) as StudentRecord[])
-      setStudents(list)
 
-      const paidCount = list.filter((s) => s.has_paid).length
-      setSummary({
-        total_students: list.length,
-        paid_count: paidCount,
-        total_collected: paidCount * CONTRIBUTION_AMOUNT_INR,
-      })
+      const normalizedRows: StudentRecord[] = ((data ?? []) as Array<Partial<StudentRecord>>).map(
+        (row) => {
+          const rollNo = String(row.roll_no ?? '')
+          const hasPaid = Boolean(row.has_paid)
+          const rawAmount = Number(row.amount_paid ?? (hasPaid ? CONTRIBUTION_AMOUNT_INR : 0))
+          const amountPaid = Number.isFinite(rawAmount) ? Math.max(0, rawAmount) : 0
+          const gender: StudentGender =
+            row.gender === 'M' || row.gender === 'F'
+              ? row.gender
+              : BOY_ROLL_NUMBERS.has(rollNo)
+                ? 'M'
+                : 'F'
+          return {
+            student_id: String(row.student_id ?? ''),
+            roll_no: rollNo,
+            email: String(row.email ?? ''),
+            name: row.name ?? null,
+            gender,
+            has_paid: hasPaid || amountPaid > 0,
+            amount_paid: amountPaid,
+            updated_at: String(row.updated_at ?? new Date().toISOString()),
+          }
+        },
+      )
+
+      const list = sortStudentsNaturally(normalizedRows)
+      setStudents(list)
+      setSummary(deriveSummaryFromStudents(list))
     } catch (err) {
       setStudentsError(
-        err instanceof Error ? err.message : 'Unable to load the class roster right now.',
+        err instanceof Error
+          ? `${err.message} (Tip: re-run updated supabase/schema.sql if amount_paid/gender columns are missing.)`
+          : 'Unable to load the class roster right now.',
       )
     } finally {
       setStudentsLoading(false)
@@ -293,10 +363,10 @@ export function App() {
 
     try {
       const results = await Promise.all(
-        updates.map(({ student_id, has_paid }) =>
+        updates.map(({ student_id, has_paid, amount_paid }) =>
           client
             .from('students')
-            .update({ has_paid, updated_at: nowIso })
+            .update({ has_paid, amount_paid, updated_at: nowIso })
             .eq('student_id', student_id),
         ),
       )
@@ -306,20 +376,19 @@ export function App() {
         throw firstFailure.error
       }
 
-      const updateMap = new Map(updates.map((u) => [u.student_id, u.has_paid]))
-      const nextList = students.map((row) =>
-        updateMap.has(row.student_id)
-          ? { ...row, has_paid: updateMap.get(row.student_id) ?? row.has_paid, updated_at: nowIso }
-          : row,
-      )
-      setStudents(nextList)
-
-      const paidCount = nextList.filter((s) => s.has_paid).length
-      setSummary({
-        total_students: nextList.length,
-        paid_count: paidCount,
-        total_collected: paidCount * CONTRIBUTION_AMOUNT_INR,
+      const updateMap = new Map(updates.map((u) => [u.student_id, u]))
+      const nextList = students.map((row) => {
+        const change = updateMap.get(row.student_id)
+        if (!change) return row
+        return {
+          ...row,
+          has_paid: change.has_paid,
+          amount_paid: change.amount_paid,
+          updated_at: nowIso,
+        }
       })
+      setStudents(nextList)
+      setSummary(deriveSummaryFromStudents(nextList))
 
       return true
     } catch (err) {
@@ -337,10 +406,10 @@ export function App() {
   const showCrPanel = authStatus === 'authenticated' && isStrictCr(profile)
 
   return (
-    <div id="top" className="relative flex min-h-svh flex-col">
+    <div id="top" className="relative flex min-h-svh w-full max-w-full flex-col overflow-x-clip">
       <FestiveBackdrop />
 
-      <div className="relative z-10 flex min-h-svh flex-col">
+      <div className="relative z-10 flex min-h-svh w-full flex-col">
         <Navbar
           profile={profile}
           summary={summary}
@@ -349,7 +418,7 @@ export function App() {
           signingOut={signingOut}
         />
 
-        <main className="mx-auto flex w-full max-w-6xl flex-1 flex-col gap-10 px-4 pt-2 pb-16 sm:gap-12 sm:px-6 sm:pt-4 sm:pb-20">
+        <main className="mx-auto flex w-full max-w-6xl min-w-0 flex-1 flex-col gap-8 px-3 pt-2 pb-16 sm:gap-12 sm:px-6 sm:pt-4 sm:pb-20">
           {authStatus === 'access_denied' ? (
             <AccessDeniedCard attemptedEmail={attemptedEmail} onRetry={handleRetryFromDenied} />
           ) : (

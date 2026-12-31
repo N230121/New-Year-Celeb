@@ -1,4 +1,5 @@
 export type UserRole = 'CR' | 'STUDENT'
+export type StudentGender = 'M' | 'F'
 
 export interface UserProfile {
   student_id: string
@@ -12,6 +13,10 @@ export interface FundSummary {
   total_students: number
   paid_count: number
   total_collected: number
+  boys_total: number
+  boys_paid: number
+  girls_total: number
+  girls_paid: number
 }
 
 export interface StudentRecord {
@@ -19,7 +24,9 @@ export interface StudentRecord {
   roll_no: string
   email: string
   name: string | null
+  gender: StudentGender
   has_paid: boolean
+  amount_paid: number
   updated_at: string
 }
 

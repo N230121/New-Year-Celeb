@@ -15,12 +15,13 @@ import {
   X,
 } from 'lucide-react'
 import { formatInr } from '../lib/auth'
-import { CONTRIBUTION_AMOUNT_INR } from '../lib/constants'
+import { CONTRIBUTION_AMOUNT_INR, PRESET_AMOUNTS } from '../lib/constants'
 import type { PaymentFilter, StudentRecord } from '../types/app'
 
 export interface PaymentUpdate {
   student_id: string
   has_paid: boolean
+  amount_paid: number
 }
 
 interface CrFundManagerProps {
@@ -38,6 +39,10 @@ const FILTER_OPTIONS: { key: PaymentFilter; label: string }[] = [
   { key: 'UNPAID', label: 'Unpaid' },
 ]
 
+function isPresetAmount(amount: number): boolean {
+  return (PRESET_AMOUNTS as readonly number[]).includes(amount)
+}
+
 export function CrFundManager({
   students,
   loading,
@@ -50,12 +55,14 @@ export function CrFundManager({
   const [filter, setFilter] = useState<PaymentFilter>('ALL')
   const [isEditing, setIsEditing] = useState(false)
   const [menuOpen, setMenuOpen] = useState(false)
-  const [draftChanges, setDraftChanges] = useState<Map<string, boolean>>(() => new Map())
+  const [draftAmounts, setDraftAmounts] = useState<Map<string, number>>(() => new Map())
+  const [expandedId, setExpandedId] = useState<string | null>(null)
+  const [customOpenIds, setCustomOpenIds] = useState<Set<string>>(() => new Set())
+  const [customInputs, setCustomInputs] = useState<Map<string, string>>(() => new Map())
   const [savedNotice, setSavedNotice] = useState<string | null>(null)
 
   const menuRef = useRef<HTMLDivElement | null>(null)
 
-  // Close three-dots menu when clicking outside or pressing Escape
   useEffect(() => {
     if (!menuOpen) return
     const handleOutside = (event: MouseEvent) => {
@@ -74,46 +81,80 @@ export function CrFundManager({
     }
   }, [menuOpen])
 
-  // Clear saved banner after 4 seconds
   useEffect(() => {
     if (!savedNotice) return
     const id = window.setTimeout(() => setSavedNotice(null), 4000)
     return () => window.clearTimeout(id)
   }, [savedNotice])
 
-  const getEffectivePaid = (student: StudentRecord): boolean => {
-    return draftChanges.has(student.student_id)
-      ? (draftChanges.get(student.student_id) ?? student.has_paid)
-      : student.has_paid
+  const getEffectiveAmount = (student: StudentRecord): number => {
+    if (draftAmounts.has(student.student_id)) {
+      return draftAmounts.get(student.student_id) ?? 0
+    }
+    return student.amount_paid
+  }
+
+  const setStudentAmount = (student: StudentRecord, nextAmountRaw: number) => {
+    const nextAmount = Number.isFinite(nextAmountRaw) ? Math.max(0, Math.floor(nextAmountRaw)) : 0
+    setDraftAmounts((prev) => {
+      const next = new Map(prev)
+      if (nextAmount === student.amount_paid) {
+        next.delete(student.student_id)
+      } else {
+        next.set(student.student_id, nextAmount)
+      }
+      return next
+    })
   }
 
   const stats = useMemo(() => {
     const total = students.length
     let paid = 0
+    let collected = 0
+    let boysTotal = 0
+    let boysPaid = 0
+    let girlsTotal = 0
+    let girlsPaid = 0
+
     for (const student of students) {
-      const val = draftChanges.has(student.student_id)
-        ? (draftChanges.get(student.student_id) ?? student.has_paid)
-        : student.has_paid
-      if (val) paid += 1
+      const amount = draftAmounts.has(student.student_id)
+        ? (draftAmounts.get(student.student_id) ?? 0)
+        : student.amount_paid
+      const isPaid = amount > 0
+      if (isPaid) {
+        paid += 1
+        collected += amount
+      }
+      if (student.gender === 'M') {
+        boysTotal += 1
+        if (isPaid) boysPaid += 1
+      } else {
+        girlsTotal += 1
+        if (isPaid) girlsPaid += 1
+      }
     }
-    const unpaid = total - paid
+
     return {
       total,
       paid,
-      unpaid,
-      collected: paid * CONTRIBUTION_AMOUNT_INR,
-      remaining: unpaid * CONTRIBUTION_AMOUNT_INR,
+      unpaid: total - paid,
+      collected,
+      boysTotal,
+      boysPaid,
+      girlsTotal,
+      girlsPaid,
     }
-  }, [students, draftChanges])
+  }, [students, draftAmounts])
 
   const filteredStudents = useMemo(() => {
     const q = query.trim().toLowerCase()
     return students.filter((student) => {
-      const effectivePaid = draftChanges.has(student.student_id)
-        ? (draftChanges.get(student.student_id) ?? student.has_paid)
-        : student.has_paid
-      if (filter === 'PAID' && !effectivePaid) return false
-      if (filter === 'UNPAID' && effectivePaid) return false
+      const amount = draftAmounts.has(student.student_id)
+        ? (draftAmounts.get(student.student_id) ?? 0)
+        : student.amount_paid
+      const isPaid = amount > 0
+      if (filter === 'PAID' && !isPaid) return false
+      if (filter === 'UNPAID' && isPaid) return false
       if (!q) return true
       return (
         student.roll_no.toLowerCase().includes(q) ||
@@ -121,51 +162,119 @@ export function CrFundManager({
         (student.name ?? '').toLowerCase().includes(q)
       )
     })
-  }, [students, filter, query, draftChanges])
+  }, [students, filter, query, draftAmounts])
 
-  const handleToggleDraft = (student: StudentRecord) => {
+  const handleCardToggle = (student: StudentRecord) => {
     if (!isEditing || saving) return
-    const currentEffective = getEffectivePaid(student)
-    const nextValue = !currentEffective
-    setDraftChanges((prev) => {
-      const next = new Map(prev)
-      if (nextValue === student.has_paid) {
-        next.delete(student.student_id)
-      } else {
-        next.set(student.student_id, nextValue)
+    const currentAmount = getEffectiveAmount(student)
+    if (expandedId !== student.student_id) {
+      setExpandedId(student.student_id)
+      // Default to 100 INR when selecting an unpaid student
+      if (currentAmount === 0) {
+        setStudentAmount(student, CONTRIBUTION_AMOUNT_INR)
       }
+      return
+    }
+    // Tapping an already-expanded card closes it cleanly
+    setExpandedId(null)
+  }
+
+  const handleCheckboxToggle = (student: StudentRecord) => {
+    if (!isEditing || saving) return
+    const currentAmount = getEffectiveAmount(student)
+    if (currentAmount > 0) {
+      setStudentAmount(student, 0)
+      setCustomOpenIds((prev) => {
+        const next = new Set(prev)
+        next.delete(student.student_id)
+        return next
+      })
+      if (expandedId === student.student_id) setExpandedId(null)
+    } else {
+      setStudentAmount(student, CONTRIBUTION_AMOUNT_INR)
+      setExpandedId(student.student_id)
+    }
+  }
+
+  const handleSelectPreset = (student: StudentRecord, amount: number) => {
+    if (!isEditing || saving) return
+    setStudentAmount(student, amount)
+    setCustomOpenIds((prev) => {
+      const next = new Set(prev)
+      next.delete(student.student_id)
       return next
     })
+  }
+
+  const handleOpenCustom = (student: StudentRecord) => {
+    if (!isEditing || saving) return
+    const current = getEffectiveAmount(student)
+    setCustomOpenIds((prev) => {
+      const next = new Set(prev)
+      next.add(student.student_id)
+      return next
+    })
+    setCustomInputs((prev) => {
+      const next = new Map(prev)
+      next.set(student.student_id, current > 0 ? String(current) : '')
+      return next
+    })
+  }
+
+  const handleCustomInputChange = (student: StudentRecord, rawValue: string) => {
+    if (!isEditing || saving) return
+    const cleaned = rawValue.replace(/[^\d]/g, '')
+    setCustomInputs((prev) => {
+      const next = new Map(prev)
+      next.set(student.student_id, cleaned)
+      return next
+    })
+    const parsed = cleaned === '' ? 0 : Number.parseInt(cleaned, 10)
+    setStudentAmount(student, Number.isNaN(parsed) ? 0 : parsed)
   }
 
   const handleStartEditing = () => {
     setMenuOpen(false)
     setSavedNotice(null)
-    setDraftChanges(new Map())
+    setDraftAmounts(new Map())
+    setExpandedId(null)
+    setCustomOpenIds(new Set())
+    setCustomInputs(new Map())
     setIsEditing(true)
   }
 
   const handleCancelEditing = () => {
     if (saving) return
-    setDraftChanges(new Map())
+    setDraftAmounts(new Map())
+    setExpandedId(null)
+    setCustomOpenIds(new Set())
+    setCustomInputs(new Map())
     setIsEditing(false)
   }
 
   const handleSubmit = async () => {
     if (saving) return
-    const updates: PaymentUpdate[] = Array.from(draftChanges.entries()).map(
-      ([student_id, has_paid]) => ({ student_id, has_paid }),
+    const updates: PaymentUpdate[] = Array.from(draftAmounts.entries()).map(
+      ([student_id, amount_paid]) => ({
+        student_id,
+        has_paid: amount_paid > 0,
+        amount_paid,
+      }),
     )
 
     if (updates.length === 0) {
       setIsEditing(false)
+      setExpandedId(null)
       setSavedNotice('List locked. No changes were made.')
       return
     }
 
     const ok = await onSaveChanges(updates)
     if (ok) {
-      setDraftChanges(new Map())
+      setDraftAmounts(new Map())
+      setExpandedId(null)
+      setCustomOpenIds(new Set())
+      setCustomInputs(new Map())
       setIsEditing(false)
       setSavedNotice(
         `Updated ${updates.length} student${updates.length === 1 ? '' : 's'}! List is now locked.`,
@@ -173,7 +282,7 @@ export function CrFundManager({
     }
   }
 
-  const pendingCount = draftChanges.size
+  const pendingCount = draftAmounts.size
 
   return (
     <motion.section
@@ -181,9 +290,9 @@ export function CrFundManager({
       animate={{ opacity: 1, y: 0 }}
       transition={{ duration: 0.45, ease: 'easeOut' }}
       aria-label="CR Fund Management Panel"
-      className="mx-auto w-full max-w-5xl"
+      className="mx-auto w-full max-w-5xl min-w-0"
     >
-      <div className="glass-panel relative overflow-visible rounded-3xl border-amber-200/20 p-5 sm:p-7">
+      <div className="glass-panel relative min-w-0 overflow-visible rounded-3xl border-amber-200/20 p-4 sm:p-7">
         <div
           aria-hidden="true"
           className="pointer-events-none absolute inset-x-10 top-0 h-px bg-gradient-to-r from-transparent via-amber-300/80 to-transparent"
@@ -193,7 +302,7 @@ export function CrFundManager({
         <div className="flex items-start justify-between gap-3">
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2">
-              <span className="inline-flex items-center gap-1.5 rounded-full border border-amber-300/35 bg-amber-300/12 px-2.5 py-1 text-[10px] font-bold tracking-[0.18em] text-amber-200 uppercase">
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-amber-300/35 bg-amber-300/12 px-2.5 py-1 text-[10px] font-bold tracking-[0.16em] text-amber-200 uppercase">
                 <Crown className="h-3 w-3" />
                 CR Exclusive • N230121
               </span>
@@ -215,7 +324,7 @@ export function CrFundManager({
             </h2>
             <p className="mt-1 text-xs text-slate-400 sm:text-sm">
               {isEditing
-                ? `Tap classmates to toggle their ₹${CONTRIBUTION_AMOUNT_INR} payment, then tap Submit at the bottom.`
+                ? 'Tap a name card to pick ₹100 (default), ₹40, ₹20, or Custom amount, then tap Submit.'
                 : 'List is locked to prevent accidental changes. Tap the three dots (⋮) → Edit list to update.'}
             </p>
           </div>
@@ -278,7 +387,9 @@ export function CrFundManager({
                     }}
                     className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-left text-sm font-medium text-slate-200 transition hover:bg-white/[0.08] disabled:cursor-not-allowed disabled:opacity-45"
                   >
-                    <RefreshCw className={`h-4 w-4 text-cyan-300 ${loading ? 'animate-spin' : ''}`} />
+                    <RefreshCw
+                      className={`h-4 w-4 text-cyan-300 ${loading ? 'animate-spin' : ''}`}
+                    />
                     Sync list
                   </button>
                 </motion.div>
@@ -302,34 +413,44 @@ export function CrFundManager({
           )}
         </AnimatePresence>
 
-        {/* Quick Summary Strip */}
-        <div className="mt-5 grid grid-cols-2 gap-2.5 sm:grid-cols-4 sm:gap-3">
-          <div className="rounded-2xl border border-white/[0.08] bg-white/[0.03] px-3.5 py-3">
+        {/* Summary Strip Including Boys & Girls Breakdown */}
+        <div className="mt-5 grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-5 sm:gap-3">
+          <div className="rounded-2xl border border-white/[0.08] bg-white/[0.03] px-3 py-2.5 sm:px-3.5 sm:py-3">
             <span className="text-[11px] font-medium text-slate-400">Paid</span>
-            <p className="font-mono-num mt-0.5 text-xl font-bold text-emerald-300">
+            <p className="font-mono-num mt-0.5 text-lg font-bold text-emerald-300 sm:text-xl">
               {stats.paid}
               <span className="ml-1 text-xs font-normal text-slate-400">/ {stats.total}</span>
             </p>
           </div>
-          <div className="rounded-2xl border border-white/[0.08] bg-white/[0.03] px-3.5 py-3">
-            <span className="text-[11px] font-medium text-slate-400">Unpaid</span>
-            <p className="font-mono-num mt-0.5 text-xl font-bold text-rose-300">{stats.unpaid}</p>
+          <div className="rounded-2xl border border-white/[0.08] bg-white/[0.03] px-3 py-2.5 sm:px-3.5 sm:py-3">
+            <span className="text-[11px] font-medium text-slate-400">Still to give</span>
+            <p className="font-mono-num mt-0.5 text-lg font-bold text-rose-300 sm:text-xl">
+              {stats.unpaid}
+            </p>
           </div>
-          <div className="rounded-2xl border border-white/[0.08] bg-white/[0.03] px-3.5 py-3">
+          <div className="rounded-2xl border border-white/[0.08] bg-white/[0.03] px-3 py-2.5 sm:px-3.5 sm:py-3">
             <span className="text-[11px] font-medium text-slate-400">Collected</span>
-            <p className="font-mono-num mt-0.5 text-xl font-bold text-amber-200">
+            <p className="font-mono-num mt-0.5 text-lg font-bold text-amber-200 sm:text-xl">
               {formatInr(stats.collected)}
             </p>
           </div>
-          <div className="rounded-2xl border border-white/[0.08] bg-white/[0.03] px-3.5 py-3">
-            <span className="text-[11px] font-medium text-slate-400">Remaining</span>
-            <p className="font-mono-num mt-0.5 text-xl font-bold text-slate-200">
-              {formatInr(stats.remaining)}
+          <div className="rounded-2xl border border-sky-300/20 bg-sky-400/[0.05] px-3 py-2.5 sm:px-3.5 sm:py-3">
+            <span className="text-[11px] font-medium text-sky-200/80">Boys gave</span>
+            <p className="font-mono-num mt-0.5 text-lg font-bold text-sky-200 sm:text-xl">
+              {stats.boysPaid}
+              <span className="ml-1 text-xs font-normal text-slate-400">/ {stats.boysTotal}</span>
+            </p>
+          </div>
+          <div className="col-span-2 rounded-2xl border border-pink-300/20 bg-pink-400/[0.05] px-3 py-2.5 sm:col-span-1 sm:px-3.5 sm:py-3">
+            <span className="text-[11px] font-medium text-pink-200/80">Girls gave</span>
+            <p className="font-mono-num mt-0.5 text-lg font-bold text-pink-200 sm:text-xl">
+              {stats.girlsPaid}
+              <span className="ml-1 text-xs font-normal text-slate-400">/ {stats.girlsTotal}</span>
             </p>
           </div>
         </div>
 
-        {/* Search & Filter Controls */}
+        {/* Search & Filter Controls (text-base on mobile prevents iOS/Android auto-zoom!) */}
         <div className="mt-5 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <div className="relative flex-1">
             <Search className="pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 text-slate-400" />
@@ -339,7 +460,7 @@ export function CrFundManager({
               onChange={(e) => setQuery(e.target.value)}
               placeholder="Search roll no, student ID, or name…"
               aria-label="Search students by roll number, student ID, or name"
-              className="h-11 w-full rounded-xl border border-white/12 bg-slate-950/60 pr-9 pl-10 text-sm text-white placeholder:text-slate-500 focus:border-amber-200/50 focus:ring-2 focus:ring-amber-300/25 focus:outline-none"
+              className="h-11 w-full rounded-xl border border-white/12 bg-slate-950/60 pr-9 pl-10 text-base text-white placeholder:text-slate-500 focus:border-amber-200/50 focus:ring-2 focus:ring-amber-300/25 focus:outline-none sm:text-sm"
             />
             {query && (
               <button
@@ -373,7 +494,7 @@ export function CrFundManager({
                   role="tab"
                   aria-selected={active}
                   onClick={() => setFilter(option.key)}
-                  className={`relative rounded-lg px-3.5 py-2 text-xs font-semibold transition ${
+                  className={`relative rounded-lg px-3 py-2 text-xs font-semibold transition sm:px-3.5 ${
                     active ? 'text-slate-950' : 'text-slate-300 hover:text-white'
                   }`}
                 >
@@ -452,36 +573,35 @@ export function CrFundManager({
           ) : (
             <ul className="grid gap-2.5 sm:grid-cols-2" role="list">
               {filteredStudents.map((student) => {
-                const paid = getEffectivePaid(student)
-                const isModified = draftChanges.has(student.student_id)
+                const amount = getEffectiveAmount(student)
+                const paid = amount > 0
+                const isModified = draftAmounts.has(student.student_id)
+                const isExpanded = isEditing && expandedId === student.student_id
+                const isCustomOpen =
+                  customOpenIds.has(student.student_id) || (paid && !isPresetAmount(amount))
 
                 return (
-                  <li key={student.student_id}>
-                    <button
-                      type="button"
-                      role="checkbox"
-                      aria-checked={paid}
-                      aria-disabled={!isEditing || saving}
-                      disabled={!isEditing || saving}
-                      onClick={() => handleToggleDraft(student)}
-                      className={`group flex min-h-[68px] w-full items-center justify-between gap-3 rounded-2xl border p-3.5 text-left transition focus-visible:ring-2 focus-visible:ring-amber-300/60 focus-visible:outline-none sm:p-4 ${
-                        isEditing ? 'cursor-pointer active:scale-[0.99]' : 'cursor-default'
-                      } ${
-                        isModified
-                          ? 'border-amber-300/60 bg-amber-300/[0.09] shadow-[0_0_24px_-12px_rgba(245,208,122,0.5)]'
-                          : paid
-                            ? 'border-emerald-300/35 bg-emerald-400/[0.08] shadow-[0_0_24px_-12px_rgba(52,211,153,0.4)]'
-                            : 'border-white/[0.09] bg-white/[0.03]'
-                      } ${
-                        isEditing && !isModified && !paid
-                          ? 'hover:border-amber-200/35 hover:bg-white/[0.06]'
-                          : ''
-                      } ${!isEditing ? 'opacity-90' : ''}`}
+                  <li
+                    key={student.student_id}
+                    className={`min-w-0 overflow-hidden rounded-2xl border transition ${
+                      isModified
+                        ? 'border-amber-300/60 bg-amber-300/[0.09] shadow-[0_0_24px_-12px_rgba(245,208,122,0.5)]'
+                        : paid
+                          ? 'border-emerald-300/35 bg-emerald-400/[0.08] shadow-[0_0_24px_-12px_rgba(52,211,153,0.4)]'
+                          : 'border-white/[0.09] bg-white/[0.03]'
+                    } ${!isEditing ? 'opacity-90' : ''}`}
+                  >
+                    {/* Main Card Row */}
+                    <div
+                      className={`flex min-h-[68px] w-full items-center justify-between gap-2.5 p-3 sm:gap-3 sm:p-4 ${
+                        isEditing ? 'cursor-pointer hover:bg-white/[0.03]' : 'cursor-default'
+                      }`}
+                      onClick={() => handleCardToggle(student)}
                     >
-                      <div className="flex min-w-0 items-center gap-3">
+                      <div className="flex min-w-0 flex-1 items-center gap-2.5 sm:gap-3">
                         {/* Roll Number Pill */}
                         <span
-                          className={`font-mono-num flex h-10 w-11 shrink-0 items-center justify-center rounded-xl border text-xs font-bold ${
+                          className={`font-mono-num flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border text-xs font-bold sm:w-11 ${
                             paid
                               ? 'border-emerald-300/40 bg-emerald-400/15 text-emerald-200'
                               : 'border-white/12 bg-slate-900/70 text-slate-200'
@@ -490,9 +610,9 @@ export function CrFundManager({
                           {student.roll_no}
                         </span>
 
-                        <div className="min-w-0">
+                        <div className="min-w-0 flex-1">
                           <div className="flex flex-wrap items-center gap-1.5">
-                            <span className="font-mono-num truncate text-sm font-bold text-white">
+                            <span className="font-mono-num text-sm font-bold text-white">
                               {student.student_id}
                             </span>
                             <span
@@ -502,7 +622,7 @@ export function CrFundManager({
                                   : 'bg-slate-700/60 text-slate-300'
                               }`}
                             >
-                              {paid ? `₹${CONTRIBUTION_AMOUNT_INR} Paid` : 'Unpaid'}
+                              {paid ? `₹${amount} Paid` : 'Unpaid'}
                             </span>
                             {isModified && (
                               <span className="shrink-0 rounded-full border border-amber-300/40 bg-amber-300/15 px-1.5 py-0.5 text-[9px] font-bold tracking-wider text-amber-200 uppercase">
@@ -516,26 +636,128 @@ export function CrFundManager({
                         </div>
                       </div>
 
-                      {/* Checkbox (Locked vs Interactive) */}
-                      <span
-                        aria-hidden="true"
-                        className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border-2 transition ${
+                      {/* Checkbox Toggle Button */}
+                      <button
+                        type="button"
+                        role="checkbox"
+                        aria-checked={paid}
+                        aria-label={`Toggle payment for ${student.student_id}`}
+                        disabled={!isEditing || saving}
+                        onClick={(e) => {
+                          e.stopPropagation()
+                          handleCheckboxToggle(student)
+                        }}
+                        className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border-2 transition focus-visible:ring-2 focus-visible:ring-amber-300/60 focus-visible:outline-none ${
                           paid
                             ? 'border-emerald-300 bg-emerald-400 text-slate-950 shadow-[0_0_16px_-2px_rgba(52,211,153,0.65)]'
                             : isEditing
-                              ? 'border-slate-500 bg-slate-900/70 text-transparent group-hover:border-amber-200/70'
+                              ? 'border-slate-500 bg-slate-900/70 text-transparent hover:border-amber-200/70'
                               : 'border-slate-600/70 bg-slate-900/50 text-slate-500'
                         }`}
                       >
                         {paid ? (
                           <Check className="h-4 w-4 stroke-[3]" />
                         ) : !isEditing ? (
-                          <Lock className="h-3 w-3" />
+                          <Lock className="h-3.5 w-3.5" />
                         ) : (
                           <Check className="h-4 w-4 stroke-[3]" />
                         )}
-                      </span>
-                    </button>
+                      </button>
+                    </div>
+
+                    {/* Inline Amount Picker (100 / 40 / 20 / Custom) in Edit Mode */}
+                    <AnimatePresence initial={false}>
+                      {isExpanded && (
+                        <motion.div
+                          initial={{ height: 0, opacity: 0 }}
+                          animate={{ height: 'auto', opacity: 1 }}
+                          exit={{ height: 0, opacity: 0 }}
+                          transition={{ duration: 0.18 }}
+                          className="overflow-hidden"
+                        >
+                          <div className="border-t border-white/[0.08] bg-slate-950/45 px-3 py-3 sm:px-4">
+                            <p className="mb-2 text-[11px] font-medium text-slate-300">
+                              Select amount given:
+                            </p>
+                            <div className="flex flex-wrap items-center gap-2">
+                              {PRESET_AMOUNTS.map((preset) => {
+                                const selected = amount === preset && !customOpenIds.has(student.student_id)
+                                return (
+                                  <button
+                                    key={preset}
+                                    type="button"
+                                    disabled={saving}
+                                    onClick={() => handleSelectPreset(student, preset)}
+                                    className={`font-mono-num min-h-9 rounded-xl border px-3 text-xs font-bold transition ${
+                                      selected
+                                        ? 'border-amber-200 bg-amber-300 text-slate-950 shadow-[0_0_16px_-4px_rgba(245,208,122,0.6)]'
+                                        : 'border-white/15 bg-white/[0.06] text-slate-100 hover:border-amber-200/50 hover:bg-white/[0.1]'
+                                    }`}
+                                  >
+                                    ₹{preset}
+                                  </button>
+                                )
+                              })}
+
+                              <button
+                                type="button"
+                                disabled={saving}
+                                onClick={() => handleOpenCustom(student)}
+                                className={`min-h-9 rounded-xl border px-3 text-xs font-semibold transition ${
+                                  isCustomOpen
+                                    ? 'border-cyan-300 bg-cyan-300/20 text-cyan-100'
+                                    : 'border-white/15 bg-white/[0.06] text-slate-100 hover:border-cyan-300/50 hover:bg-white/[0.1]'
+                                }`}
+                              >
+                                Custom
+                              </button>
+
+                              {paid && (
+                                <button
+                                  type="button"
+                                  disabled={saving}
+                                  onClick={() => {
+                                    setStudentAmount(student, 0)
+                                    setCustomOpenIds((prev) => {
+                                      const next = new Set(prev)
+                                      next.delete(student.student_id)
+                                      return next
+                                    })
+                                  }}
+                                  className="min-h-9 rounded-xl border border-rose-400/25 bg-rose-500/10 px-2.5 text-[11px] font-semibold text-rose-200 transition hover:bg-rose-500/20"
+                                >
+                                  Clear
+                                </button>
+                              )}
+                            </div>
+
+                            {isCustomOpen && (
+                              <div className="mt-2.5 flex items-center gap-2">
+                                <span className="text-sm font-semibold text-amber-200">₹</span>
+                                <input
+                                  type="text"
+                                  inputMode="numeric"
+                                  pattern="[0-9]*"
+                                  value={
+                                    customInputs.has(student.student_id)
+                                      ? (customInputs.get(student.student_id) ?? '')
+                                      : amount > 0
+                                        ? String(amount)
+                                        : ''
+                                  }
+                                  onChange={(e) => handleCustomInputChange(student, e.target.value)}
+                                  placeholder="Enter amount"
+                                  aria-label={`Custom amount for ${student.student_id}`}
+                                  autoFocus
+                                  className="font-mono-num h-10 w-36 rounded-xl border border-cyan-300/40 bg-slate-900/90 px-3 text-base font-semibold text-white placeholder:text-slate-500 focus:border-amber-300 focus:ring-2 focus:ring-amber-300/30 focus:outline-none sm:text-sm"
+                                />
+                                <span className="text-xs text-slate-400">INR</span>
+                              </div>
+                            )}
+                          </div>
+                        </motion.div>
+                      )}
+                    </AnimatePresence>
                   </li>
                 )
               })}
@@ -603,7 +825,7 @@ export function CrFundManager({
             >
               <span className="inline-flex items-center gap-1.5">
                 <Lock className="h-3.5 w-3.5 text-amber-200/80" />
-                List is locked. To check or uncheck students, tap{' '}
+                List is locked. To check/uncheck or change amounts, tap{' '}
                 <strong className="font-semibold text-slate-200">⋮ → Edit list</strong> above.
               </span>
             </motion.div>

@@ -14,6 +14,25 @@ export const CR_STUDENT_ID = 'N230121'
 export const CR_EMAIL = 'n230121@rguktn.ac.in'
 
 export const CONTRIBUTION_AMOUNT_INR = 100
+export const PRESET_AMOUNTS = [100, 40, 20] as const
+
+/** Roll numbers of boys in T5 class (remaining students are girls). */
+export const BOY_ROLL_NUMBERS = new Set<string>([
+  '4',
+  '7',
+  '12',
+  '14',
+  '22',
+  '30',
+  '31',
+  '32',
+  '36',
+  '54',
+  '55',
+  '56',
+  '58',
+  '59',
+])
 
 /**
  * Event date/time in IST (UTC+05:30).

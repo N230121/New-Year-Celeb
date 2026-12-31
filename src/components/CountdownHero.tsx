@@ -56,12 +56,12 @@ function CountdownUnit({ label, value, accentClass }: CountdownUnitProps) {
   const formatted = padTwo(value)
 
   return (
-    <div className="glass-tile group relative flex flex-col items-center justify-center overflow-hidden rounded-2xl px-2 py-4 sm:rounded-3xl sm:px-4 sm:py-6">
+    <div className="glass-tile group relative flex min-w-0 flex-col items-center justify-center overflow-hidden rounded-2xl px-1 py-3 sm:rounded-3xl sm:px-4 sm:py-6">
       <div
         aria-hidden="true"
         className={`pointer-events-none absolute inset-x-0 top-0 h-px opacity-75 ${accentClass}`}
       />
-      <div className="relative flex h-12 w-full items-center justify-center overflow-hidden sm:h-16 md:h-20">
+      <div className="relative flex h-10 w-full items-center justify-center overflow-hidden sm:h-16 md:h-20">
         <AnimatePresence mode="popLayout" initial={false}>
           <motion.span
             key={formatted}
@@ -69,13 +69,13 @@ function CountdownUnit({ label, value, accentClass }: CountdownUnitProps) {
             animate={{ y: 0, opacity: 1, filter: 'blur(0px)' }}
             exit={{ y: -20, opacity: 0, filter: 'blur(4px)' }}
             transition={{ type: 'spring', stiffness: 360, damping: 28, mass: 0.7 }}
-            className="font-mono-num text-champagne-gradient text-3xl font-bold tracking-tight sm:text-5xl md:text-6xl"
+            className="font-mono-num text-champagne-gradient text-[1.65rem] font-bold tracking-tight sm:text-5xl md:text-6xl"
           >
             {formatted}
           </motion.span>
         </AnimatePresence>
       </div>
-      <span className="mt-1.5 text-[10px] font-semibold tracking-[0.22em] text-slate-300/80 uppercase sm:mt-2 sm:text-xs">
+      <span className="mt-1 text-[9px] font-semibold tracking-[0.1em] text-slate-300/80 uppercase sm:mt-2 sm:text-xs sm:tracking-[0.22em]">
         {label}
       </span>
     </div>
@@ -120,7 +120,7 @@ export function CountdownHero() {
         initial={{ opacity: 0, y: 16 }}
         animate={{ opacity: 1, y: 0 }}
         transition={{ duration: 0.6, delay: 0.08, ease: 'easeOut' }}
-        className="font-display text-5xl font-bold tracking-tight text-white sm:text-6xl md:text-7xl"
+        className="font-display text-4xl font-bold tracking-tight text-white sm:text-6xl md:text-7xl"
       >
         <span className="text-champagne-gradient">{APP_TITLE}</span>
       </motion.h1>
@@ -129,7 +129,7 @@ export function CountdownHero() {
         initial={{ opacity: 0, y: 12 }}
         animate={{ opacity: 1, y: 0 }}
         transition={{ duration: 0.55, delay: 0.16, ease: 'easeOut' }}
-        className="font-display mt-2 text-lg font-medium tracking-[0.14em] text-cyan-200/90 uppercase sm:text-2xl"
+        className="font-display mt-1.5 text-base font-medium tracking-[0.14em] text-cyan-200/90 uppercase sm:mt-2 sm:text-2xl"
       >
         {APP_SUBTITLE}
       </motion.p>
@@ -170,7 +170,7 @@ export function CountdownHero() {
         initial={{ opacity: 0, y: 20, scale: 0.97 }}
         animate={{ opacity: 1, y: 0, scale: 1 }}
         transition={{ duration: 0.65, delay: 0.28, ease: 'easeOut' }}
-        className="mt-8 grid w-full max-w-2xl grid-cols-4 gap-2.5 sm:mt-10 sm:gap-4"
+        className="mt-7 grid w-full max-w-2xl grid-cols-4 gap-2 sm:mt-10 sm:gap-4"
         aria-live="polite"
       >
         <CountdownUnit

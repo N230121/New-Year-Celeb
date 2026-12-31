@@ -2,12 +2,7 @@
 -- T5 Tales - An N23 Story
 -- Supabase Database Schema, Row Level Security (RLS), and Secure RPC Functions
 -- =============================================================================
--- Run this script in the Supabase SQL Editor.
--- IMPORTANT:
--- 1. Enable Google OAuth in Supabase Auth -> Providers -> Google.
--- 2. Add your deployed URL and http://localhost:5173 to Auth -> URL Configuration.
--- 3. Seed the `students` table using your class list (see supabase/seed.example.sql
---    or scripts/generate-seed.mjs).
+-- Safely re-runnable on both new and existing databases.
 -- =============================================================================
 
 -- 1. Table Definition
@@ -18,25 +13,58 @@ create table if not exists public.students (
   email text unique not null
     check (email = lower(email) and email = lower(student_id) || '@rguktn.ac.in'),
   name text,
+  gender text not null default 'F'
+    check (gender in ('M', 'F')),
   has_paid boolean not null default false,
+  amount_paid integer not null default 0
+    check (amount_paid >= 0),
   updated_at timestamptz not null default now()
 );
 
--- Ensure existing tables created with the older ^N23 check are updated safely
+-- Ensure existing tables created with older schema are upgraded safely
 alter table public.students
   drop constraint if exists students_student_id_check;
 alter table public.students
   add constraint students_student_id_check
   check (student_id = upper(student_id) and student_id ~ '^N[0-9]{6}$');
 
+alter table public.students
+  add column if not exists gender text not null default 'F';
+alter table public.students
+  drop constraint if exists students_gender_check;
+alter table public.students
+  add constraint students_gender_check
+  check (gender in ('M', 'F'));
+
+alter table public.students
+  add column if not exists amount_paid integer not null default 0;
+alter table public.students
+  drop constraint if exists students_amount_paid_check;
+alter table public.students
+  add constraint students_amount_paid_check
+  check (amount_paid >= 0);
+
+-- Backfill existing paid rows to 100 INR if amount_paid was still 0
+update public.students
+set amount_paid = 100
+where has_paid = true and amount_paid = 0;
+
+-- Keep gender classification synced with the official T5 roster
+update public.students
+set gender = case
+  when roll_no in ('4','7','12','14','22','30','31','32','36','54','55','56','58','59') then 'M'
+  else 'F'
+end;
+
 comment on table public.students is
-  'Authorized T5 (N23) class roster and 100 INR New Year celebration payment tracking.';
+  'Authorized T5 class roster and flexible New Year celebration payment tracking.';
 
 create index if not exists idx_students_email_lower on public.students (lower(email));
 create index if not exists idx_students_has_paid on public.students (has_paid);
 create index if not exists idx_students_roll_no on public.students (roll_no);
+create index if not exists idx_students_gender on public.students (gender);
 
--- 2. Automatically maintain updated_at and protect immutable columns on UPDATE
+-- 2. Automatically maintain updated_at, keep has_paid synced, and protect immutable columns
 create or replace function public.handle_student_update()
 returns trigger
 language plpgsql
@@ -44,13 +72,26 @@ security definer
 set search_path = public
 as $$
 begin
-  -- Only allow payment status and timestamp to change via normal UPDATE
+  -- Only allow payment status, amount_paid, and timestamp to change via normal UPDATE
   if new.student_id is distinct from old.student_id
      or new.roll_no is distinct from old.roll_no
      or new.email is distinct from old.email
-     or new.name is distinct from old.name then
-    raise exception 'Only has_paid and updated_at can be modified.'
+     or new.name is distinct from old.name
+     or new.gender is distinct from old.gender then
+    raise exception 'Only has_paid, amount_paid, and updated_at can be modified.'
       using errcode = '42501';
+  end if;
+
+  -- Keep has_paid consistent with amount_paid
+  if new.amount_paid is distinct from old.amount_paid then
+    new.has_paid := (coalesce(new.amount_paid, 0) > 0);
+  elsif new.has_paid is distinct from old.has_paid then
+    new.amount_paid := case when new.has_paid then 100 else 0 end;
+  end if;
+
+  if new.amount_paid < 0 then
+    raise exception 'amount_paid cannot be negative.'
+      using errcode = '22003';
   end if;
 
   new.updated_at := now();
@@ -76,7 +117,6 @@ $$;
 -- 4. Enable Row Level Security (RLS)
 alter table public.students enable row level security;
 
--- Drop existing policies so script is safely re-runnable
 drop policy if exists "CR can view full students table" on public.students;
 drop policy if exists "CR can update payment status" on public.students;
 
@@ -87,7 +127,7 @@ create policy "CR can view full students table"
   to authenticated
   using (public.current_user_email() = 'n230121@rguktn.ac.in');
 
--- UPDATE (has_paid, updated_at): Strictly CR (n230121@rguktn.ac.in) ONLY
+-- UPDATE (has_paid, amount_paid, updated_at): Strictly CR (n230121@rguktn.ac.in) ONLY
 create policy "CR can update payment status"
   on public.students
   for update
@@ -99,11 +139,9 @@ create policy "CR can update payment status"
 revoke all on public.students from anon;
 revoke insert, delete, truncate on public.students from authenticated;
 grant select on public.students to authenticated;
-grant update (has_paid, updated_at) on public.students to authenticated;
+grant update (has_paid, amount_paid, updated_at) on public.students to authenticated;
 
 -- 5. SECURITY DEFINER RPC: Verify caller & return ONLY their own profile + role
---    Regular students cannot SELECT from public.students due to RLS, so this
---    lets the app confirm whitelist membership without exposing classmates.
 create or replace function public.get_my_profile()
 returns jsonb
 language plpgsql
@@ -164,6 +202,11 @@ declare
   v_email text := public.current_user_email();
   v_total_students bigint;
   v_paid_count bigint;
+  v_total_collected bigint;
+  v_boys_total bigint;
+  v_boys_paid bigint;
+  v_girls_total bigint;
+  v_girls_paid bigint;
 begin
   if auth.uid() is null or v_email = '' then
     raise exception 'ACCESS_RESTRICTED: Authentication required.'
@@ -178,14 +221,30 @@ begin
 
   select
     count(*),
-    count(*) filter (where has_paid = true)
-    into v_total_students, v_paid_count
+    count(*) filter (where has_paid = true or amount_paid > 0),
+    coalesce(sum(case when amount_paid > 0 then amount_paid when has_paid = true then 100 else 0 end), 0),
+    count(*) filter (where gender = 'M'),
+    count(*) filter (where gender = 'M' and (has_paid = true or amount_paid > 0)),
+    count(*) filter (where gender = 'F'),
+    count(*) filter (where gender = 'F' and (has_paid = true or amount_paid > 0))
+    into
+      v_total_students,
+      v_paid_count,
+      v_total_collected,
+      v_boys_total,
+      v_boys_paid,
+      v_girls_total,
+      v_girls_paid
     from public.students;
 
   return jsonb_build_object(
     'total_students', v_total_students,
     'paid_count', v_paid_count,
-    'total_collected', v_paid_count * 100
+    'total_collected', v_total_collected,
+    'boys_total', v_boys_total,
+    'boys_paid', v_boys_paid,
+    'girls_total', v_girls_total,
+    'girls_paid', v_girls_paid
   );
 end;
 $$;
