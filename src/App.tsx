@@ -1,15 +1,15 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { motion } from 'framer-motion'
-import { Loader2, Sparkles } from 'lucide-react'
+import { AnimatePresence, motion } from 'framer-motion'
+import { Loader2 } from 'lucide-react'
 import type { Session } from '@supabase/supabase-js'
 import { AccessDeniedCard } from './components/AccessDeniedCard'
 import { CountdownHero } from './components/CountdownHero'
-import { CrFundManager } from './components/CrFundManager'
+import { CrFundManager, type PaymentUpdate } from './components/CrFundManager'
 import { EventTimeline } from './components/EventTimeline'
 import { FestiveBackdrop } from './components/FestiveBackdrop'
-import { FundTracker } from './components/FundTracker'
 import { LoginCard } from './components/LoginCard'
 import { Navbar } from './components/Navbar'
+import { WelcomeModal } from './components/WelcomeModal'
 import {
   extractStudentId,
   isAllowedUniversityEmail,
@@ -47,6 +47,7 @@ export function App() {
     isSupabaseConfigured ? 'loading' : 'unauthenticated',
   )
   const [profile, setProfile] = useState<UserProfile | null>(null)
+  const [showWelcome, setShowWelcome] = useState(false)
   const [attemptedEmail, setAttemptedEmail] = useState<string | null>(null)
   const [authError, setAuthError] = useState<string | null>(null)
   const [signingIn, setSigningIn] = useState(false)
@@ -54,47 +55,38 @@ export function App() {
 
   const [summary, setSummary] = useState<FundSummary | null>(null)
   const [summaryLoading, setSummaryLoading] = useState(false)
-  const [summaryError, setSummaryError] = useState<string | null>(null)
 
   const [students, setStudents] = useState<StudentRecord[]>([])
   const [studentsLoading, setStudentsLoading] = useState(false)
+  const [studentsSaving, setStudentsSaving] = useState(false)
   const [studentsError, setStudentsError] = useState<string | null>(null)
-  const [savingIds, setSavingIds] = useState<Set<string>>(() => new Set())
 
   const verifiedEmailRef = useRef<string | null>(null)
-  const welcomedRef = useRef(false)
 
   const resetProtectedData = useCallback(() => {
     setProfile(null)
+    setShowWelcome(false)
     setSummary(null)
-    setSummaryError(null)
     setStudents([])
     setStudentsError(null)
-    setSavingIds(new Set())
+    setStudentsSaving(false)
     verifiedEmailRef.current = null
   }, [])
 
   const fetchFundSummary = useCallback(async () => {
     if (!supabase) return
     setSummaryLoading(true)
-    setSummaryError(null)
     try {
       const { data, error } = await supabase.rpc('get_fund_summary')
       if (error) throw error
       const payload = data as Partial<FundSummary> | null
-      if (!payload || typeof payload.total_students !== 'number') {
-        throw new Error('Unexpected response from fund summary service.')
-      }
+      if (!payload || typeof payload.total_students !== 'number') return
       const paidCount = Number(payload.paid_count ?? 0)
       setSummary({
         total_students: Number(payload.total_students),
         paid_count: paidCount,
         total_collected: Number(payload.total_collected ?? paidCount * CONTRIBUTION_AMOUNT_INR),
       })
-    } catch (err) {
-      setSummaryError(
-        err instanceof Error ? err.message : 'Unable to fetch fund summary right now.',
-      )
     } finally {
       setSummaryLoading(false)
     }
@@ -103,6 +95,7 @@ export function App() {
   const fetchStudentsForCr = useCallback(async (verifiedProfile: UserProfile) => {
     if (!supabase || !isStrictCr(verifiedProfile)) return
     setStudentsLoading(true)
+    setSummaryLoading(true)
     setStudentsError(null)
     try {
       const { data, error } = await supabase
@@ -126,6 +119,7 @@ export function App() {
       )
     } finally {
       setStudentsLoading(false)
+      setSummaryLoading(false)
     }
   }, [])
 
@@ -146,15 +140,13 @@ export function App() {
       const rawEmail = session.user.email ?? ''
       const normalized = normalizeEmail(rawEmail)
 
-      // Skip re-verification if we already verified this exact user in memory
-      if (verifiedEmailRef.current === normalized && profile) {
+      if (verifiedEmailRef.current === normalized) {
         return
       }
 
       setAuthStatus('loading')
       setAuthError(null)
 
-      // Step 1: Client-side domain & 7-char ID check before RPC
       const extractedId = extractStudentId(normalized)
       if (!isAllowedUniversityEmail(normalized) || !extractedId) {
         setAttemptedEmail(normalized || rawEmail || null)
@@ -164,7 +156,6 @@ export function App() {
         return
       }
 
-      // Step 2: Server-side whitelist verification via SECURITY DEFINER RPC
       try {
         const { data, error } = await supabase.rpc('get_my_profile')
         if (error || !data) {
@@ -197,13 +188,9 @@ export function App() {
         setAttemptedEmail(null)
         setProfile(verifiedProfile)
         setAuthStatus('authenticated')
+        setShowWelcome(true)
+        window.setTimeout(fireSubtleSparkle, 280)
 
-        if (!welcomedRef.current) {
-          welcomedRef.current = true
-          window.setTimeout(fireSubtleSparkle, 350)
-        }
-
-        // Load data strictly matching role permissions
         if (isStrictCr(verifiedProfile)) {
           await fetchStudentsForCr(verifiedProfile)
         } else {
@@ -216,7 +203,7 @@ export function App() {
         await supabase.auth.signOut()
       }
     },
-    [fetchFundSummary, fetchStudentsForCr, profile, resetProtectedData],
+    [fetchFundSummary, fetchStudentsForCr, resetProtectedData],
   )
 
   useEffect(() => {
@@ -297,60 +284,53 @@ export function App() {
     setSigningIn(false)
   }
 
-  const handleTogglePaid = async (student: StudentRecord) => {
-    if (!supabase || !isStrictCr(profile)) return
-    const nextPaid = !student.has_paid
-    const id = student.student_id
-
+  const handleSaveChanges = async (updates: PaymentUpdate[]): Promise<boolean> => {
+    const client = supabase
+    if (!client || !isStrictCr(profile) || updates.length === 0) return false
+    setStudentsSaving(true)
     setStudentsError(null)
-    setSavingIds((prev) => {
-      const next = new Set(prev)
-      next.add(id)
-      return next
-    })
-
-    // Optimistic UI update + live summary recalculation
-    const prevStudents = students
-    const optimisticList = students.map((row) =>
-      row.student_id === id
-        ? { ...row, has_paid: nextPaid, updated_at: new Date().toISOString() }
-        : row,
-    )
-    const optimisticPaidCount = optimisticList.filter((row) => row.has_paid).length
-    setStudents(optimisticList)
-    setSummary({
-      total_students: optimisticList.length,
-      paid_count: optimisticPaidCount,
-      total_collected: optimisticPaidCount * CONTRIBUTION_AMOUNT_INR,
-    })
+    const nowIso = new Date().toISOString()
 
     try {
-      const { error } = await supabase
-        .from('students')
-        .update({ has_paid: nextPaid, updated_at: new Date().toISOString() })
-        .eq('student_id', id)
+      const results = await Promise.all(
+        updates.map(({ student_id, has_paid }) =>
+          client
+            .from('students')
+            .update({ has_paid, updated_at: nowIso })
+            .eq('student_id', student_id),
+        ),
+      )
 
-      if (error) throw error
-    } catch (err) {
-      // Roll back on failure
-      const prevPaidCount = prevStudents.filter((row) => row.has_paid).length
-      setStudents(prevStudents)
+      const firstFailure = results.find((res) => res.error)
+      if (firstFailure?.error) {
+        throw firstFailure.error
+      }
+
+      const updateMap = new Map(updates.map((u) => [u.student_id, u.has_paid]))
+      const nextList = students.map((row) =>
+        updateMap.has(row.student_id)
+          ? { ...row, has_paid: updateMap.get(row.student_id) ?? row.has_paid, updated_at: nowIso }
+          : row,
+      )
+      setStudents(nextList)
+
+      const paidCount = nextList.filter((s) => s.has_paid).length
       setSummary({
-        total_students: prevStudents.length,
-        paid_count: prevPaidCount,
-        total_collected: prevPaidCount * CONTRIBUTION_AMOUNT_INR,
+        total_students: nextList.length,
+        paid_count: paidCount,
+        total_collected: paidCount * CONTRIBUTION_AMOUNT_INR,
       })
+
+      return true
+    } catch (err) {
       setStudentsError(
         err instanceof Error
-          ? `Failed to update ${id}: ${err.message}`
-          : `Failed to update ${id}. Please try again.`,
+          ? `Failed to submit updates: ${err.message}`
+          : 'Failed to submit updates. Please try again.',
       )
+      return false
     } finally {
-      setSavingIds((prev) => {
-        const next = new Set(prev)
-        next.delete(id)
-        return next
-      })
+      setStudentsSaving(false)
     }
   }
 
@@ -361,7 +341,13 @@ export function App() {
       <FestiveBackdrop />
 
       <div className="relative z-10 flex min-h-svh flex-col">
-        <Navbar profile={profile} onSignOut={() => void handleSignOut()} signingOut={signingOut} />
+        <Navbar
+          profile={profile}
+          summary={summary}
+          summaryLoading={summaryLoading}
+          onSignOut={() => void handleSignOut()}
+          signingOut={signingOut}
+        />
 
         <main className="mx-auto flex w-full max-w-6xl flex-1 flex-col gap-10 px-4 pt-2 pb-16 sm:gap-12 sm:px-6 sm:pt-4 sm:pb-20">
           {authStatus === 'access_denied' ? (
@@ -371,7 +357,7 @@ export function App() {
               {/* Central Countdown Hero */}
               <CountdownHero />
 
-              {/* Auth-specific Content */}
+              {/* Loading indicator while verifying session */}
               {authStatus === 'loading' && (
                 <motion.div
                   initial={{ opacity: 0 }}
@@ -379,70 +365,20 @@ export function App() {
                   className="mx-auto flex items-center gap-3 rounded-full border border-white/10 bg-white/[0.04] px-5 py-3 text-sm text-slate-200 backdrop-blur-md"
                 >
                   <Loader2 className="h-4 w-4 animate-spin text-amber-300" />
-                  Verifying your N23 class access…
+                  Verifying your T5 class access…
                 </motion.div>
               )}
 
-              {authStatus === 'unauthenticated' && (
-                <LoginCard
-                  onSignIn={() => void handleGoogleSignIn()}
-                  loading={signingIn}
-                  error={authError}
-                  isConfigured={isSupabaseConfigured}
+              {/* Exclusive CR Fund Management Checklist (Strictly N230121 ONLY) */}
+              {showCrPanel && profile && (
+                <CrFundManager
+                  students={students}
+                  loading={studentsLoading}
+                  saving={studentsSaving}
+                  error={studentsError}
+                  onSaveChanges={handleSaveChanges}
+                  onRefresh={() => void fetchStudentsForCr(profile)}
                 />
-              )}
-
-              {authStatus === 'authenticated' && profile && (
-                <div className="flex flex-col gap-8">
-                  {/* Welcome Banner */}
-                  <motion.div
-                    initial={{ opacity: 0, y: 12 }}
-                    animate={{ opacity: 1, y: 0 }}
-                    transition={{ duration: 0.4 }}
-                    className="mx-auto flex w-full max-w-5xl flex-wrap items-center justify-between gap-2 rounded-2xl border border-white/[0.08] bg-white/[0.03] px-4 py-3 text-xs backdrop-blur-md sm:px-5 sm:text-sm"
-                  >
-                    <div className="flex items-center gap-2 text-slate-200">
-                      <Sparkles className="h-4 w-4 shrink-0 text-amber-300" />
-                      <span>
-                        Welcome,{' '}
-                        <strong className="font-semibold text-white">
-                          {profile.name ?? profile.student_id}
-                        </strong>
-                      </span>
-                    </div>
-                    <div className="flex items-center gap-2 text-[11px] text-slate-400 sm:text-xs">
-                      <span className="font-mono-num rounded-full border border-white/10 bg-white/[0.04] px-2.5 py-0.5 text-slate-200">
-                        Roll {profile.roll_no}
-                      </span>
-                      <span className="font-mono-num text-cyan-200/90">{profile.student_id}</span>
-                    </div>
-                  </motion.div>
-
-                  {/* Aggregate Fund Tracker (Students + CR) */}
-                  <FundTracker
-                    summary={summary}
-                    loading={showCrPanel ? studentsLoading : summaryLoading}
-                    error={showCrPanel ? null : summaryError}
-                    onRefresh={
-                      showCrPanel
-                        ? () => void fetchStudentsForCr(profile)
-                        : () => void fetchFundSummary()
-                    }
-                    isCr={showCrPanel}
-                  />
-
-                  {/* Exclusive CR Fund Management Checklist (Strictly N230121 ONLY) */}
-                  {showCrPanel && (
-                    <CrFundManager
-                      students={students}
-                      loading={studentsLoading}
-                      error={studentsError}
-                      savingIds={savingIds}
-                      onTogglePaid={handleTogglePaid}
-                      onRefresh={() => void fetchStudentsForCr(profile)}
-                    />
-                  )}
-                </div>
               )}
 
               {/* Event Schedule Timeline */}
@@ -458,6 +394,25 @@ export function App() {
           </p>
         </footer>
       </div>
+
+      {/* Mandatory Login Popup (cannot be dismissed until authenticated) */}
+      <AnimatePresence>
+        {authStatus === 'unauthenticated' && (
+          <LoginCard
+            onSignIn={() => void handleGoogleSignIn()}
+            loading={signingIn}
+            error={authError}
+            isConfigured={isSupabaseConfigured}
+          />
+        )}
+      </AnimatePresence>
+
+      {/* Personalized Welcome Message Modal after logging in */}
+      <AnimatePresence>
+        {authStatus === 'authenticated' && profile && showWelcome && (
+          <WelcomeModal profile={profile} onContinue={() => setShowWelcome(false)} />
+        )}
+      </AnimatePresence>
     </div>
   )
 }
