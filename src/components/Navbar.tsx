@@ -1,4 +1,4 @@
-import { Crown, LogOut, ShieldCheck, Sparkles, Users, Wallet } from 'lucide-react'
+import { Crown, LogOut, ShieldCheck, Sparkles, Users, Wallet, Clock } from 'lucide-react'
 import { formatInr } from '../lib/auth'
 import { APP_TITLE } from '../lib/constants'
 import type { FundSummary, UserProfile } from '../types/app'
@@ -20,21 +20,23 @@ export function Navbar({
 }: NavbarProps) {
   const paidCount = summary?.paid_count ?? 0
   const totalStudents = summary?.total_students ?? 0
+  const remainingCount = Math.max(0, totalStudents - paidCount)
   const totalCollected = summary?.total_collected ?? 0
+  const isInitialLoading = summaryLoading && !summary
 
   return (
-    <header className="sticky top-0 z-40 w-full border-b border-white/[0.08] bg-[#050816]/80 backdrop-blur-xl">
-      <div className="mx-auto flex h-16 max-w-6xl items-center justify-between gap-2 px-3 sm:gap-3 sm:px-6">
+    <header className="sticky top-0 z-40 w-full border-b border-white/[0.08] bg-[#050816]/82 backdrop-blur-xl">
+      <div className="mx-auto flex h-15 max-w-6xl items-center justify-between gap-3 px-4 sm:h-16 sm:px-6">
         {/* Brand */}
         <a
           href="#top"
-          className="group flex min-w-0 shrink-0 items-center gap-2 focus-visible:outline-none sm:gap-2.5"
+          className="group flex min-w-0 items-center gap-2.5 focus-visible:outline-none"
         >
-          <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border border-amber-200/35 bg-gradient-to-br from-amber-300/20 to-cyan-400/15 shadow-[0_0_20px_-6px_rgba(245,208,122,0.55)] sm:h-9 sm:w-9">
+          <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-amber-200/35 bg-gradient-to-br from-amber-300/20 to-cyan-400/15 shadow-[0_0_20px_-6px_rgba(245,208,122,0.55)]">
             <Sparkles className="h-4 w-4 text-amber-200 transition group-hover:rotate-12" />
           </span>
-          <div className="hidden min-w-0 sm:block">
-            <p className="font-display truncate text-base font-bold tracking-tight text-white">
+          <div className="min-w-0">
+            <p className="font-display truncate text-sm font-bold tracking-tight text-white sm:text-base">
               {APP_TITLE}
             </p>
             <p className="truncate text-[10px] font-medium tracking-[0.16em] text-slate-400 uppercase">
@@ -43,38 +45,10 @@ export function Navbar({
           </div>
         </a>
 
-        {/* Live Students Count & Fund Amount in Navbar (Authenticated Users) */}
-        {profile && (
-          <div
-            aria-label="Class fund and student count"
-            className="flex items-center gap-1.5 sm:gap-2"
-          >
-            <div className="inline-flex items-center gap-1.5 rounded-full border border-cyan-300/25 bg-cyan-400/[0.08] px-2.5 py-1.5 text-xs font-semibold text-cyan-100 sm:px-3">
-              <Users className="h-3.5 w-3.5 shrink-0 text-cyan-300" />
-              <span className="font-mono-num">
-                {summaryLoading && !summary ? '…' : `${paidCount}/${totalStudents}`}
-              </span>
-              <span className="hidden text-[10px] font-medium text-cyan-200/80 uppercase md:inline">
-                Students
-              </span>
-            </div>
-
-            <div className="inline-flex items-center gap-1.5 rounded-full border border-amber-200/30 bg-amber-300/[0.1] px-2.5 py-1.5 text-xs font-bold text-amber-100 sm:px-3">
-              <Wallet className="h-3.5 w-3.5 shrink-0 text-amber-300" />
-              <span className="font-mono-num text-champagne-gradient">
-                {summaryLoading && !summary ? '…' : formatInr(totalCollected)}
-              </span>
-              <span className="hidden text-[10px] font-medium text-amber-200/80 uppercase md:inline">
-                Fund
-              </span>
-            </div>
-          </div>
-        )}
-
         {/* Auth Status / Actions */}
         {profile ? (
-          <div className="flex shrink-0 items-center gap-1.5 sm:gap-2.5">
-            <div className="hidden items-center gap-2 rounded-full border border-white/10 bg-white/[0.04] px-2.5 py-1.5 lg:flex">
+          <div className="flex shrink-0 items-center gap-2 sm:gap-3">
+            <div className="flex items-center gap-2 rounded-full border border-white/10 bg-white/[0.04] px-2.5 py-1.5 sm:px-3">
               {profile.role === 'CR' ? (
                 <span className="inline-flex items-center gap-1 rounded-full border border-amber-300/40 bg-amber-300/15 px-2 py-0.5 text-[10px] font-bold tracking-wider text-amber-200 uppercase">
                   <Crown className="h-3 w-3" />
@@ -109,6 +83,48 @@ export function Navbar({
           </span>
         )}
       </div>
+
+      {/* Single-line Fund Summary Strip (Visible to Everybody Logged In) */}
+      {profile && (
+        <div
+          aria-label="Live class fund summary"
+          className="border-t border-white/[0.06] bg-white/[0.025]"
+        >
+          <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-center gap-x-4 gap-y-1.5 px-3 py-2 text-xs sm:gap-x-6 sm:px-6 sm:text-[13px]">
+            <span className="inline-flex items-center gap-1.5 font-medium text-emerald-200">
+              <Users className="h-3.5 w-3.5 shrink-0 text-emerald-300" />
+              <span className="font-mono-num font-bold text-white">
+                {isInitialLoading ? '…' : paidCount}
+              </span>
+              <span className="text-emerald-200/85">given</span>
+            </span>
+
+            <span aria-hidden="true" className="text-slate-600">
+              •
+            </span>
+
+            <span className="inline-flex items-center gap-1.5 font-medium text-amber-200">
+              <Wallet className="h-3.5 w-3.5 shrink-0 text-amber-300" />
+              <span className="font-mono-num text-champagne-gradient font-bold">
+                {isInitialLoading ? '…' : formatInr(totalCollected)}
+              </span>
+              <span className="text-amber-200/85">collected</span>
+            </span>
+
+            <span aria-hidden="true" className="text-slate-600">
+              •
+            </span>
+
+            <span className="inline-flex items-center gap-1.5 font-medium text-rose-200">
+              <Clock className="h-3.5 w-3.5 shrink-0 text-rose-300" />
+              <span className="font-mono-num font-bold text-white">
+                {isInitialLoading ? '…' : remainingCount}
+              </span>
+              <span className="text-rose-200/85">still to give</span>
+            </span>
+          </div>
+        </div>
+      )}
     </header>
   )
 }
