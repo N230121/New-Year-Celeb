@@ -13,6 +13,9 @@ export const STUDENT_ID_LENGTH = 7
 export const CR_STUDENT_ID = 'N230121'
 export const CR_EMAIL = 'n230121@rguktn.ac.in'
 
+export const FUND_VIEWER_STUDENT_ID = 'N230649'
+export const FUND_VIEWER_EMAIL = 'n230649@rguktn.ac.in'
+
 export const CONTRIBUTION_AMOUNT_INR = 100
 export const PRESET_AMOUNTS = [100, 40, 20] as const
 

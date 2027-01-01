@@ -1,6 +1,6 @@
 import { useEffect } from 'react'
 import { motion } from 'framer-motion'
-import { Crown, PartyPopper, ShieldCheck, Sparkles } from 'lucide-react'
+import { Crown, Eye, PartyPopper, ShieldCheck, Sparkles } from 'lucide-react'
 import { APP_TITLE, EVENT_DATE_LABEL, EVENT_TIME_LABEL } from '../lib/constants'
 import type { UserProfile } from '../types/app'
 
@@ -27,6 +27,7 @@ function toDisplayName(name: string | null, fallbackId: string): string {
 export function WelcomeModal({ profile, onContinue }: WelcomeModalProps) {
   const displayName = toDisplayName(profile.name, profile.student_id)
   const isCr = profile.role === 'CR'
+  const isViewer = profile.role === 'VIEWER'
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -76,6 +77,11 @@ export function WelcomeModal({ profile, onContinue }: WelcomeModalProps) {
             <>
               <Crown className="h-3.5 w-3.5 text-amber-300" />
               <span className="text-amber-200">Class Representative</span>
+            </>
+          ) : isViewer ? (
+            <>
+              <Eye className="h-3.5 w-3.5 text-sky-300" />
+              <span className="text-sky-200">Fund Viewer • Read-Only</span>
             </>
           ) : (
             <>

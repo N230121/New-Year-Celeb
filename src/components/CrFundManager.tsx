@@ -5,6 +5,7 @@ import {
   Check,
   CheckCircle2,
   Crown,
+  Eye,
   Loader2,
   Lock,
   MoreVertical,
@@ -16,7 +17,7 @@ import {
   X,
 } from 'lucide-react'
 import { formatInr } from '../lib/auth'
-import { CONTRIBUTION_AMOUNT_INR, PRESET_AMOUNTS } from '../lib/constants'
+import { CONTRIBUTION_AMOUNT_INR, CR_STUDENT_ID, PRESET_AMOUNTS } from '../lib/constants'
 import type { AmountFilter, GenderFilter, PaymentFilter, StudentRecord } from '../types/app'
 
 export interface PaymentUpdate {
@@ -27,6 +28,8 @@ export interface PaymentUpdate {
 
 interface CrFundManagerProps {
   students: StudentRecord[]
+  canEdit?: boolean
+  viewerStudentId?: string
   loading: boolean
   saving: boolean
   error: string | null
@@ -52,6 +55,8 @@ function isPresetAmount(amount: number): boolean {
 
 export function CrFundManager({
   students,
+  canEdit = true,
+  viewerStudentId = CR_STUDENT_ID,
   loading,
   saving,
   error,
@@ -230,7 +235,7 @@ export function CrFundManager({
   }
 
   const handleCardToggle = (student: StudentRecord) => {
-    if (!isEditing || saving) return
+    if (!canEdit || !isEditing || saving) return
     const currentAmount = getEffectiveAmount(student)
     if (expandedId !== student.student_id) {
       setExpandedId(student.student_id)
@@ -245,7 +250,7 @@ export function CrFundManager({
   }
 
   const handleCheckboxToggle = (student: StudentRecord) => {
-    if (!isEditing || saving) return
+    if (!canEdit || !isEditing || saving) return
     const currentAmount = getEffectiveAmount(student)
     if (currentAmount > 0) {
       setStudentAmount(student, 0)
@@ -262,7 +267,7 @@ export function CrFundManager({
   }
 
   const handleSelectPreset = (student: StudentRecord, amount: number) => {
-    if (!isEditing || saving) return
+    if (!canEdit || !isEditing || saving) return
     setStudentAmount(student, amount)
     setCustomOpenIds((prev) => {
       const next = new Set(prev)
@@ -272,7 +277,7 @@ export function CrFundManager({
   }
 
   const handleOpenCustom = (student: StudentRecord) => {
-    if (!isEditing || saving) return
+    if (!canEdit || !isEditing || saving) return
     const current = getEffectiveAmount(student)
     setCustomOpenIds((prev) => {
       const next = new Set(prev)
@@ -287,7 +292,7 @@ export function CrFundManager({
   }
 
   const handleCustomInputChange = (student: StudentRecord, rawValue: string) => {
-    if (!isEditing || saving) return
+    if (!canEdit || !isEditing || saving) return
     const cleaned = rawValue.replace(/[^\d]/g, '')
     setCustomInputs((prev) => {
       const next = new Map(prev)
@@ -299,6 +304,7 @@ export function CrFundManager({
   }
 
   const handleStartEditing = () => {
+    if (!canEdit) return
     setMenuOpen(false)
     setSavedNotice(null)
     setDraftAmounts(new Map())
@@ -318,7 +324,7 @@ export function CrFundManager({
   }
 
   const handleSubmit = async () => {
-    if (saving) return
+    if (!canEdit || saving) return
     const updates: PaymentUpdate[] = Array.from(draftAmounts.entries()).map(
       ([student_id, amount_paid]) => ({
         student_id,
@@ -368,11 +374,18 @@ export function CrFundManager({
         <div className="flex items-start justify-between gap-3">
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2">
-              <span className="inline-flex items-center gap-1.5 rounded-full border border-amber-300/35 bg-amber-300/12 px-2.5 py-1 text-[10px] font-bold tracking-[0.16em] text-amber-200 uppercase">
-                <Crown className="h-3 w-3" />
-                CR Exclusive • N230121
-              </span>
-              {isEditing ? (
+              {canEdit ? (
+                <span className="inline-flex items-center gap-1.5 rounded-full border border-amber-300/35 bg-amber-300/12 px-2.5 py-1 text-[10px] font-bold tracking-[0.16em] text-amber-200 uppercase">
+                  <Crown className="h-3 w-3" />
+                  CR Exclusive • {viewerStudentId}
+                </span>
+              ) : (
+                <span className="inline-flex items-center gap-1.5 rounded-full border border-cyan-300/35 bg-cyan-400/12 px-2.5 py-1 text-[10px] font-bold tracking-[0.16em] text-cyan-200 uppercase">
+                  <Eye className="h-3 w-3" />
+                  View Only • {viewerStudentId}
+                </span>
+              )}
+              {canEdit && isEditing ? (
                 <span className="inline-flex items-center gap-1 rounded-full border border-cyan-300/35 bg-cyan-400/12 px-2.5 py-1 text-[10px] font-semibold tracking-wider text-cyan-200 uppercase">
                   <PencilLine className="h-3 w-3" />
                   Editing List
@@ -380,7 +393,7 @@ export function CrFundManager({
               ) : (
                 <span className="inline-flex items-center gap-1 rounded-full border border-white/15 bg-white/[0.05] px-2.5 py-1 text-[10px] font-semibold tracking-wider text-slate-300 uppercase">
                   <Lock className="h-3 w-3" />
-                  Locked
+                  {canEdit ? 'Locked' : 'Read-only'}
                 </span>
               )}
             </div>
@@ -389,9 +402,11 @@ export function CrFundManager({
               Fund Management
             </h2>
             <p className="mt-1 text-xs text-slate-400 sm:text-sm">
-              {isEditing
-                ? 'Tap a name card to pick ₹100 (default), ₹40, ₹20, or Custom amount, then tap Submit.'
-                : 'List is locked to prevent accidental changes. Tap the three dots (⋮) → Edit list to update.'}
+              {!canEdit
+                ? 'Read-only view of the class payment list. Only CR (N230121) can edit records.'
+                : isEditing
+                  ? 'Tap a name card to pick ₹100 (default), ₹40, ₹20, or Custom amount, then tap Submit.'
+                  : 'List is locked to prevent accidental changes. Tap the three dots (⋮) → Edit list to update.'}
             </p>
           </div>
 
@@ -418,30 +433,31 @@ export function CrFundManager({
                   role="menu"
                   className="absolute right-0 z-30 mt-2 w-48 overflow-hidden rounded-2xl border border-white/15 bg-[#0b122b]/95 p-1.5 shadow-[0_20px_48px_-12px_rgba(0,0,0,0.85)] backdrop-blur-xl"
                 >
-                  {!isEditing ? (
-                    <button
-                      type="button"
-                      role="menuitem"
-                      onClick={handleStartEditing}
-                      className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-left text-sm font-medium text-amber-200 transition hover:bg-amber-300/12"
-                    >
-                      <PencilLine className="h-4 w-4" />
-                      Edit list
-                    </button>
-                  ) : (
-                    <button
-                      type="button"
-                      role="menuitem"
-                      onClick={() => {
-                        setMenuOpen(false)
-                        handleCancelEditing()
-                      }}
-                      className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-left text-sm font-medium text-slate-200 transition hover:bg-white/[0.08]"
-                    >
-                      <Lock className="h-4 w-4 text-slate-400" />
-                      Cancel &amp; lock
-                    </button>
-                  )}
+                  {canEdit &&
+                    (!isEditing ? (
+                      <button
+                        type="button"
+                        role="menuitem"
+                        onClick={handleStartEditing}
+                        className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-left text-sm font-medium text-amber-200 transition hover:bg-amber-300/12"
+                      >
+                        <PencilLine className="h-4 w-4" />
+                        Edit list
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        role="menuitem"
+                        onClick={() => {
+                          setMenuOpen(false)
+                          handleCancelEditing()
+                        }}
+                        className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-left text-sm font-medium text-slate-200 transition hover:bg-white/[0.08]"
+                      >
+                        <Lock className="h-4 w-4 text-slate-400" />
+                        Cancel &amp; lock
+                      </button>
+                    ))}
 
                   <button
                     type="button"
@@ -1102,8 +1118,18 @@ export function CrFundManager({
             >
               <span className="inline-flex items-center gap-1.5">
                 <Lock className="h-3.5 w-3.5 text-amber-200/80" />
-                List is locked. To check/uncheck or change amounts, tap{' '}
-                <strong className="font-semibold text-slate-200">⋮ → Edit list</strong> above.
+                {canEdit ? (
+                  <>
+                    List is locked. To check/uncheck or change amounts, tap{' '}
+                    <strong className="font-semibold text-slate-200">⋮ → Edit list</strong> above.
+                  </>
+                ) : (
+                  <>
+                    Read-only access. Only{' '}
+                    <strong className="font-semibold text-slate-200">CR (N230121)</strong> can edit
+                    payment records.
+                  </>
+                )}
               </span>
             </motion.div>
           )}

@@ -2,6 +2,8 @@ import {
   ALLOWED_DOMAIN,
   CR_EMAIL,
   CR_STUDENT_ID,
+  FUND_VIEWER_EMAIL,
+  FUND_VIEWER_STUDENT_ID,
   STUDENT_EMAIL_REGEX,
   STUDENT_ID_LENGTH,
 } from './constants'
@@ -30,13 +32,18 @@ export function extractStudentId(email: string | null | undefined): string | nul
 }
 
 /**
- * Strict RBAC: ONLY N230121 (n230121@rguktn.ac.in) receives CR role.
+ * Strict RBAC:
+ * - ONLY N230121 (n230121@rguktn.ac.in) receives CR role (edit + expenditure).
+ * - ONLY N230649 (n230649@rguktn.ac.in) receives VIEWER role (read-only funds list).
  */
 export function resolveUserRole(studentId: string, email: string): UserRole {
   const normalizedEmail = normalizeEmail(email)
   const normalizedId = studentId.trim().toUpperCase()
   if (normalizedId === CR_STUDENT_ID && normalizedEmail === CR_EMAIL) {
     return 'CR'
+  }
+  if (normalizedId === FUND_VIEWER_STUDENT_ID && normalizedEmail === FUND_VIEWER_EMAIL) {
+    return 'VIEWER'
   }
   return 'STUDENT'
 }

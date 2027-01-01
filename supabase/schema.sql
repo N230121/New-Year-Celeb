@@ -121,14 +121,20 @@ $$;
 alter table public.students enable row level security;
 
 drop policy if exists "CR can view full students table" on public.students;
+drop policy if exists "CR and viewer can view full students table" on public.students;
 drop policy if exists "CR can update payment status" on public.students;
 
--- SELECT (Full Table): Strictly CR (n230121@rguktn.ac.in) ONLY
-create policy "CR can view full students table"
+-- SELECT (Full Table): Strictly CR (n230121@rguktn.ac.in) and read-only viewer (n230649@rguktn.ac.in)
+create policy "CR and viewer can view full students table"
   on public.students
   for select
   to authenticated
-  using (public.current_user_email() = 'n230121@rguktn.ac.in');
+  using (
+    public.current_user_email() in (
+      'n230121@rguktn.ac.in',
+      'n230649@rguktn.ac.in'
+    )
+  );
 
 -- UPDATE (has_paid, amount_paid, updated_at): Strictly CR (n230121@rguktn.ac.in) ONLY
 create policy "CR can update payment status"
@@ -232,6 +238,7 @@ begin
 
   v_role := case
     when v_student.student_id = 'N230121' and v_email = 'n230121@rguktn.ac.in' then 'CR'
+    when v_student.student_id = 'N230649' and v_email = 'n230649@rguktn.ac.in' then 'VIEWER'
     else 'STUDENT'
   end;
 

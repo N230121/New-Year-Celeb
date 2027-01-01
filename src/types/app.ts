@@ -1,4 +1,4 @@
-export type UserRole = 'CR' | 'STUDENT'
+export type UserRole = 'CR' | 'VIEWER' | 'STUDENT'
 export type StudentGender = 'M' | 'F'
 
 export interface UserProfile {

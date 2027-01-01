@@ -26,6 +26,8 @@ import {
   CONTRIBUTION_AMOUNT_INR,
   CR_EMAIL,
   CR_STUDENT_ID,
+  FUND_VIEWER_EMAIL,
+  FUND_VIEWER_STUDENT_ID,
 } from './lib/constants'
 import { isSupabaseConfigured, supabase } from './lib/supabase'
 import type {
@@ -51,6 +53,19 @@ function isStrictCr(profile: UserProfile | null): boolean {
     profile.student_id === CR_STUDENT_ID &&
     normalizeEmail(profile.email) === CR_EMAIL
   )
+}
+
+function isFundViewer(profile: UserProfile | null): boolean {
+  if (!profile) return false
+  return (
+    profile.role === 'VIEWER' &&
+    profile.student_id === FUND_VIEWER_STUDENT_ID &&
+    normalizeEmail(profile.email) === FUND_VIEWER_EMAIL
+  )
+}
+
+function canViewFundList(profile: UserProfile | null): boolean {
+  return isStrictCr(profile) || isFundViewer(profile)
 }
 
 function computeLedgerTotals(txList: FundTransaction[]): {
@@ -184,24 +199,28 @@ export function App() {
   }, [])
 
   const fetchStudentsForCr = useCallback(async (verifiedProfile: UserProfile) => {
-    if (!supabase || !isStrictCr(verifiedProfile)) return
+    if (!supabase || !canViewFundList(verifiedProfile)) return
+    const allowTransactions = isStrictCr(verifiedProfile)
     setStudentsLoading(true)
-    setTxLoading(true)
+    if (allowTransactions) setTxLoading(true)
     setSummaryLoading(true)
     setStudentsError(null)
-    setTxError(null)
+    if (allowTransactions) setTxError(null)
 
     try {
-      const [studentsRes, txRes] = await Promise.all([
-        supabase
-          .from('students')
-          .select('student_id, roll_no, email, name, gender, has_paid, amount_paid, updated_at')
-          .order('roll_no', { ascending: true }),
-        supabase
-          .from('fund_transactions')
-          .select('id, entry_type, title, amount, created_by, created_at')
-          .order('created_at', { ascending: false }),
-      ])
+      const studentsPromise = supabase
+        .from('students')
+        .select('student_id, roll_no, email, name, gender, has_paid, amount_paid, updated_at')
+        .order('roll_no', { ascending: true })
+
+      const txPromise = allowTransactions
+        ? supabase
+            .from('fund_transactions')
+            .select('id, entry_type, title, amount, created_by, created_at')
+            .order('created_at', { ascending: false })
+        : Promise.resolve(null)
+
+      const [studentsRes, txRes] = await Promise.all([studentsPromise, txPromise])
 
       let nextStudents = studentsRef.current
       if (studentsRes.error) {
@@ -238,23 +257,25 @@ export function App() {
         setStudents(nextStudents)
       }
 
-      if (txRes.error) {
-        setTxError(
-          `${txRes.error.message} (Tip: re-run updated supabase/schema.sql to create the fund_transactions table.)`,
-        )
-      } else {
-        const nextTx: FundTransaction[] = (
-          (txRes.data ?? []) as Array<Partial<FundTransaction>>
-        ).map((row) => ({
-          id: String(row.id ?? ''),
-          entry_type: row.entry_type === 'FUND' ? 'FUND' : 'EXPENSE',
-          title: String(row.title ?? ''),
-          amount: Math.max(0, Number(row.amount ?? 0)),
-          created_by: String(row.created_by ?? ''),
-          created_at: String(row.created_at ?? new Date().toISOString()),
-        }))
-        transactionsRef.current = nextTx
-        setTransactions(nextTx)
+      if (txRes) {
+        if (txRes.error) {
+          setTxError(
+            `${txRes.error.message} (Tip: re-run updated supabase/schema.sql to create the fund_transactions table.)`,
+          )
+        } else {
+          const nextTx: FundTransaction[] = (
+            (txRes.data ?? []) as Array<Partial<FundTransaction>>
+          ).map((row) => ({
+            id: String(row.id ?? ''),
+            entry_type: row.entry_type === 'FUND' ? 'FUND' : 'EXPENSE',
+            title: String(row.title ?? ''),
+            amount: Math.max(0, Number(row.amount ?? 0)),
+            created_by: String(row.created_by ?? ''),
+            created_at: String(row.created_at ?? new Date().toISOString()),
+          }))
+          transactionsRef.current = nextTx
+          setTransactions(nextTx)
+        }
       }
 
       if (!studentsRes.error) {
@@ -266,7 +287,7 @@ export function App() {
       )
     } finally {
       setStudentsLoading(false)
-      setTxLoading(false)
+      if (allowTransactions) setTxLoading(false)
       setSummaryLoading(false)
     }
   }, [])
@@ -339,7 +360,7 @@ export function App() {
         setShowWelcome(true)
         window.setTimeout(fireSubtleSparkle, 280)
 
-        if (isStrictCr(verifiedProfile)) {
+        if (canViewFundList(verifiedProfile)) {
           await fetchStudentsForCr(verifiedProfile)
         } else {
           await fetchFundSummary()
@@ -552,6 +573,7 @@ export function App() {
   }
 
   const showCrPanel = authStatus === 'authenticated' && isStrictCr(profile)
+  const showFundList = authStatus === 'authenticated' && canViewFundList(profile)
   const { extraFunds, totalSpent } = computeLedgerTotals(transactions)
   const collectedFromStudents = summary?.total_collected ?? 0
   const remainingFunds = collectedFromStudents + extraFunds - totalSpent
@@ -589,34 +611,37 @@ export function App() {
                 </motion.div>
               )}
 
-              {/* Exclusive CR Fund Management Checklist (Strictly N230121 ONLY) */}
-              {showCrPanel && profile && (
-                <>
-                  <CrFundManager
-                    students={students}
-                    loading={studentsLoading}
-                    saving={studentsSaving}
-                    error={studentsError}
-                    onSaveChanges={handleSaveChanges}
-                    onRefresh={() => void fetchStudentsForCr(profile)}
-                  />
+              {/* Fund Management Checklist (Editable by N230121 CR; Read-only for N230649) */}
+              {showFundList && profile && (
+                <CrFundManager
+                  students={students}
+                  canEdit={showCrPanel}
+                  viewerStudentId={profile.student_id}
+                  loading={studentsLoading}
+                  saving={studentsSaving}
+                  error={studentsError}
+                  onSaveChanges={handleSaveChanges}
+                  onRefresh={() => void fetchStudentsForCr(profile)}
+                />
+              )}
 
-                  <FundLedgerSection
-                    transactions={transactions}
-                    collectedFromStudents={collectedFromStudents}
-                    extraFunds={extraFunds}
-                    totalSpent={totalSpent}
-                    remainingFunds={remainingFunds}
-                    loading={txLoading}
-                    saving={txSaving}
-                    error={txError}
-                    onOpenModal={(mode) => {
-                      setTxError(null)
-                      setTxModalMode(mode)
-                    }}
-                    onDelete={handleDeleteTransaction}
-                  />
-                </>
+              {/* Exclusive CR Expenditure Section (Strictly N230121 ONLY) */}
+              {showCrPanel && profile && (
+                <FundLedgerSection
+                  transactions={transactions}
+                  collectedFromStudents={collectedFromStudents}
+                  extraFunds={extraFunds}
+                  totalSpent={totalSpent}
+                  remainingFunds={remainingFunds}
+                  loading={txLoading}
+                  saving={txSaving}
+                  error={txError}
+                  onOpenModal={(mode) => {
+                    setTxError(null)
+                    setTxModalMode(mode)
+                  }}
+                  onDelete={handleDeleteTransaction}
+                />
               )}
 
               {/* Event Schedule Timeline */}

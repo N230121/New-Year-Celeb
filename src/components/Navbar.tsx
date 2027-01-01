@@ -1,6 +1,7 @@
 import {
   Clock,
   Crown,
+  Eye,
   LogOut,
   ReceiptText,
   ShieldCheck,
@@ -37,6 +38,7 @@ export function Navbar({
   const girlsTotal = summary?.girls_total ?? 0
   const isInitialLoading = summaryLoading && !summary
   const isCr = profile?.role === 'CR'
+  const isViewer = profile?.role === 'VIEWER'
 
   return (
     <header className="sticky top-0 z-40 w-full max-w-full overflow-x-clip border-b border-white/[0.08] bg-[#050816]/85 backdrop-blur-xl">
@@ -67,6 +69,11 @@ export function Navbar({
                 <span className="inline-flex items-center gap-1 rounded-full border border-amber-300/40 bg-amber-300/15 px-1.5 py-0.5 text-[9px] font-bold tracking-wider text-amber-200 uppercase sm:px-2 sm:text-[10px]">
                   <Crown className="h-2.5 w-2.5 sm:h-3 sm:w-3" />
                   CR
+                </span>
+              ) : isViewer ? (
+                <span className="inline-flex items-center gap-1 rounded-full border border-sky-300/35 bg-sky-400/12 px-1.5 py-0.5 text-[9px] font-semibold tracking-wider text-sky-200 uppercase sm:px-2 sm:text-[10px]">
+                  <Eye className="h-2.5 w-2.5 sm:h-3 sm:w-3" />
+                  Viewer
                 </span>
               ) : (
                 <span className="inline-flex items-center gap-1 rounded-full border border-cyan-300/30 bg-cyan-400/10 px-1.5 py-0.5 text-[9px] font-semibold tracking-wider text-cyan-200 uppercase sm:px-2 sm:text-[10px]">
