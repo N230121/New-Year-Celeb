@@ -22,6 +22,10 @@ export function Navbar({
   const totalStudents = summary?.total_students ?? 0
   const remainingCount = Math.max(0, totalStudents - paidCount)
   const totalCollected = summary?.total_collected ?? 0
+  const extraFunds = summary?.extra_funds ?? 0
+  const totalSpent = summary?.total_spent ?? 0
+  const remainingFunds = summary?.remaining_funds ?? totalCollected + extraFunds - totalSpent
+  const showLedgerStats = totalSpent > 0 || extraFunds > 0
   const boysPaid = summary?.boys_paid ?? 0
   const boysTotal = summary?.boys_total ?? 0
   const girlsPaid = summary?.girls_paid ?? 0
@@ -134,8 +138,8 @@ export function Navbar({
               •
             </span>
 
-            {/* Row 2 on mobile (inline on desktop): Boys & Girls gave */}
-            <div className="flex items-center justify-center gap-x-3 text-[11px] sm:gap-x-4 sm:text-[13px]">
+            {/* Row 2 on mobile (inline on desktop): Boys, Girls & optional Spent/Remaining */}
+            <div className="flex flex-wrap items-center justify-center gap-x-2.5 gap-y-1 text-[11px] sm:gap-x-4 sm:text-[13px]">
               <span className="inline-flex items-center gap-1 font-medium whitespace-nowrap text-sky-200">
                 <span className="h-1.5 w-1.5 rounded-full bg-sky-300" />
                 <span className="font-mono-num font-bold text-white">
@@ -155,6 +159,40 @@ export function Navbar({
                 </span>
                 <span className="text-pink-200/85">girls</span>
               </span>
+
+              {showLedgerStats && !isInitialLoading && (
+                <>
+                  {totalSpent > 0 && (
+                    <>
+                      <span aria-hidden="true" className="text-slate-600">
+                        •
+                      </span>
+                      <span className="inline-flex items-center gap-1 font-medium whitespace-nowrap text-rose-200">
+                        <span className="font-mono-num font-bold text-rose-100">
+                          {formatInr(totalSpent)}
+                        </span>
+                        <span className="text-rose-200/80">spent</span>
+                      </span>
+                    </>
+                  )}
+
+                  <span aria-hidden="true" className="text-slate-600">
+                    •
+                  </span>
+                  <span
+                    className={`inline-flex items-center gap-1 font-medium whitespace-nowrap ${
+                      remainingFunds < 0 ? 'text-rose-200' : 'text-cyan-200'
+                    }`}
+                  >
+                    <span className="font-mono-num font-bold text-white">
+                      {formatInr(remainingFunds)}
+                    </span>
+                    <span className={remainingFunds < 0 ? 'text-rose-200/85' : 'text-cyan-200/85'}>
+                      left
+                    </span>
+                  </span>
+                </>
+              )}
             </div>
           </div>
         </div>

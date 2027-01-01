@@ -7,6 +7,8 @@ import { CountdownHero } from './components/CountdownHero'
 import { CrFundManager, type PaymentUpdate } from './components/CrFundManager'
 import { EventTimeline } from './components/EventTimeline'
 import { FestiveBackdrop } from './components/FestiveBackdrop'
+import { FundLedgerSection } from './components/FundLedgerSection'
+import { FundTransactionModal } from './components/FundTransactionModal'
 import { LoginCard } from './components/LoginCard'
 import { Navbar } from './components/Navbar'
 import { WelcomeModal } from './components/WelcomeModal'
@@ -29,6 +31,8 @@ import { isSupabaseConfigured, supabase } from './lib/supabase'
 import type {
   AuthStatus,
   FundSummary,
+  FundTransaction,
+  FundTransactionType,
   StudentGender,
   StudentRecord,
   UserProfile,
@@ -49,7 +53,26 @@ function isStrictCr(profile: UserProfile | null): boolean {
   )
 }
 
-function deriveSummaryFromStudents(list: StudentRecord[]): FundSummary {
+function computeLedgerTotals(txList: FundTransaction[]): {
+  extraFunds: number
+  totalSpent: number
+} {
+  let extraFunds = 0
+  let totalSpent = 0
+  for (const tx of txList) {
+    if (tx.entry_type === 'FUND') {
+      extraFunds += tx.amount
+    } else {
+      totalSpent += tx.amount
+    }
+  }
+  return { extraFunds, totalSpent }
+}
+
+function deriveSummaryFromStudents(
+  list: StudentRecord[],
+  txList: FundTransaction[] = [],
+): FundSummary {
   let paidCount = 0
   let totalCollected = 0
   let boysTotal = 0
@@ -72,6 +95,8 @@ function deriveSummaryFromStudents(list: StudentRecord[]): FundSummary {
     }
   }
 
+  const { extraFunds, totalSpent } = computeLedgerTotals(txList)
+
   return {
     total_students: list.length,
     paid_count: paidCount,
@@ -80,6 +105,9 @@ function deriveSummaryFromStudents(list: StudentRecord[]): FundSummary {
     boys_paid: boysPaid,
     girls_total: girlsTotal,
     girls_paid: girlsPaid,
+    extra_funds: extraFunds,
+    total_spent: totalSpent,
+    remaining_funds: totalCollected + extraFunds - totalSpent,
   }
 }
 
@@ -102,7 +130,23 @@ export function App() {
   const [studentsSaving, setStudentsSaving] = useState(false)
   const [studentsError, setStudentsError] = useState<string | null>(null)
 
+  const [transactions, setTransactions] = useState<FundTransaction[]>([])
+  const [txLoading, setTxLoading] = useState(false)
+  const [txSaving, setTxSaving] = useState(false)
+  const [txError, setTxError] = useState<string | null>(null)
+  const [txModalMode, setTxModalMode] = useState<FundTransactionType | null>(null)
+
   const verifiedEmailRef = useRef<string | null>(null)
+  const studentsRef = useRef<StudentRecord[]>([])
+  const transactionsRef = useRef<FundTransaction[]>([])
+
+  useEffect(() => {
+    studentsRef.current = students
+  }, [students])
+
+  useEffect(() => {
+    transactionsRef.current = transactions
+  }, [transactions])
 
   const resetProtectedData = useCallback(() => {
     setProfile(null)
@@ -111,6 +155,12 @@ export function App() {
     setStudents([])
     setStudentsError(null)
     setStudentsSaving(false)
+    setTransactions([])
+    setTxError(null)
+    setTxSaving(false)
+    setTxModalMode(null)
+    studentsRef.current = []
+    transactionsRef.current = []
     verifiedEmailRef.current = null
   }, [])
 
@@ -124,16 +174,24 @@ export function App() {
       if (!payload || typeof payload.total_students !== 'number') return
       const paidCount = Number(payload.paid_count ?? 0)
       const totalStudents = Number(payload.total_students)
+      const totalCollected = Number(payload.total_collected ?? paidCount * CONTRIBUTION_AMOUNT_INR)
+      const extraFunds = Number(payload.extra_funds ?? 0)
+      const totalSpent = Number(payload.total_spent ?? 0)
       setSummary({
         total_students: totalStudents,
         paid_count: paidCount,
-        total_collected: Number(payload.total_collected ?? paidCount * CONTRIBUTION_AMOUNT_INR),
+        total_collected: totalCollected,
         boys_total: Number(payload.boys_total ?? BOY_ROLL_NUMBERS.size),
         boys_paid: Number(payload.boys_paid ?? 0),
         girls_total: Number(
           payload.girls_total ?? Math.max(0, totalStudents - BOY_ROLL_NUMBERS.size),
         ),
         girls_paid: Number(payload.girls_paid ?? 0),
+        extra_funds: extraFunds,
+        total_spent: totalSpent,
+        remaining_funds: Number(
+          payload.remaining_funds ?? totalCollected + extraFunds - totalSpent,
+        ),
       })
     } finally {
       setSummaryLoading(false)
@@ -143,18 +201,32 @@ export function App() {
   const fetchStudentsForCr = useCallback(async (verifiedProfile: UserProfile) => {
     if (!supabase || !isStrictCr(verifiedProfile)) return
     setStudentsLoading(true)
+    setTxLoading(true)
     setSummaryLoading(true)
     setStudentsError(null)
+    setTxError(null)
+
     try {
-      const { data, error } = await supabase
-        .from('students')
-        .select('student_id, roll_no, email, name, gender, has_paid, amount_paid, updated_at')
-        .order('roll_no', { ascending: true })
+      const [studentsRes, txRes] = await Promise.all([
+        supabase
+          .from('students')
+          .select('student_id, roll_no, email, name, gender, has_paid, amount_paid, updated_at')
+          .order('roll_no', { ascending: true }),
+        supabase
+          .from('fund_transactions')
+          .select('id, entry_type, title, amount, created_by, created_at')
+          .order('created_at', { ascending: false }),
+      ])
 
-      if (error) throw error
-
-      const normalizedRows: StudentRecord[] = ((data ?? []) as Array<Partial<StudentRecord>>).map(
-        (row) => {
+      let nextStudents = studentsRef.current
+      if (studentsRes.error) {
+        setStudentsError(
+          `${studentsRes.error.message} (Tip: re-run updated supabase/schema.sql if amount_paid/gender columns are missing.)`,
+        )
+      } else {
+        const normalizedRows: StudentRecord[] = (
+          (studentsRes.data ?? []) as Array<Partial<StudentRecord>>
+        ).map((row) => {
           const rollNo = String(row.roll_no ?? '')
           const hasPaid = Boolean(row.has_paid)
           const rawAmount = Number(row.amount_paid ?? (hasPaid ? CONTRIBUTION_AMOUNT_INR : 0))
@@ -175,20 +247,40 @@ export function App() {
             amount_paid: amountPaid,
             updated_at: String(row.updated_at ?? new Date().toISOString()),
           }
-        },
-      )
+        })
+        nextStudents = sortStudentsNaturally(normalizedRows)
+        studentsRef.current = nextStudents
+        setStudents(nextStudents)
+      }
 
-      const list = sortStudentsNaturally(normalizedRows)
-      setStudents(list)
-      setSummary(deriveSummaryFromStudents(list))
+      let nextTx = transactionsRef.current
+      if (txRes.error) {
+        setTxError(
+          `${txRes.error.message} (Tip: re-run updated supabase/schema.sql to create the fund_transactions table.)`,
+        )
+      } else {
+        nextTx = ((txRes.data ?? []) as Array<Partial<FundTransaction>>).map((row) => ({
+          id: String(row.id ?? ''),
+          entry_type: row.entry_type === 'FUND' ? 'FUND' : 'EXPENSE',
+          title: String(row.title ?? ''),
+          amount: Math.max(0, Number(row.amount ?? 0)),
+          created_by: String(row.created_by ?? ''),
+          created_at: String(row.created_at ?? new Date().toISOString()),
+        }))
+        transactionsRef.current = nextTx
+        setTransactions(nextTx)
+      }
+
+      if (!studentsRes.error) {
+        setSummary(deriveSummaryFromStudents(nextStudents, nextTx))
+      }
     } catch (err) {
       setStudentsError(
-        err instanceof Error
-          ? `${err.message} (Tip: re-run updated supabase/schema.sql if amount_paid/gender columns are missing.)`
-          : 'Unable to load the class roster right now.',
+        err instanceof Error ? err.message : 'Unable to load the class roster right now.',
       )
     } finally {
       setStudentsLoading(false)
+      setTxLoading(false)
       setSummaryLoading(false)
     }
   }, [])
@@ -388,7 +480,8 @@ export function App() {
         }
       })
       setStudents(nextList)
-      setSummary(deriveSummaryFromStudents(nextList))
+      studentsRef.current = nextList
+      setSummary(deriveSummaryFromStudents(nextList, transactionsRef.current))
 
       return true
     } catch (err) {
@@ -403,7 +496,88 @@ export function App() {
     }
   }
 
+  const handleAddTransaction = async (payload: {
+    entry_type: FundTransactionType
+    title: string
+    amount: number
+  }): Promise<boolean> => {
+    const client = supabase
+    if (!client || !isStrictCr(profile)) return false
+    setTxSaving(true)
+    setTxError(null)
+    try {
+      const { data, error } = await client
+        .from('fund_transactions')
+        .insert({
+          entry_type: payload.entry_type,
+          title: payload.title,
+          amount: payload.amount,
+          created_by: CR_EMAIL,
+        })
+        .select('id, entry_type, title, amount, created_by, created_at')
+        .single()
+
+      if (error) throw error
+      const row = data as Partial<FundTransaction>
+      const created: FundTransaction = {
+        id: String(row.id ?? ''),
+        entry_type: row.entry_type === 'FUND' ? 'FUND' : 'EXPENSE',
+        title: String(row.title ?? payload.title),
+        amount: Math.max(0, Number(row.amount ?? payload.amount)),
+        created_by: String(row.created_by ?? CR_EMAIL),
+        created_at: String(row.created_at ?? new Date().toISOString()),
+      }
+      const nextTx = [created, ...transactionsRef.current]
+      transactionsRef.current = nextTx
+      setTransactions(nextTx)
+      setSummary(deriveSummaryFromStudents(studentsRef.current, nextTx))
+      return true
+    } catch (err) {
+      setTxError(
+        err instanceof Error
+          ? `${err.message} (Tip: re-run updated supabase/schema.sql to enable fund_transactions.)`
+          : 'Unable to save this entry. Please try again.',
+      )
+      return false
+    } finally {
+      setTxSaving(false)
+    }
+  }
+
+  const handleDeleteTransaction = async (id: string): Promise<boolean> => {
+    const client = supabase
+    if (!client || !isStrictCr(profile)) return false
+    setTxSaving(true)
+    setTxError(null)
+    try {
+      const { error } = await client.from('fund_transactions').delete().eq('id', id)
+      if (error) throw error
+      const nextTx = transactionsRef.current.filter((item) => item.id !== id)
+      transactionsRef.current = nextTx
+      setTransactions(nextTx)
+      setSummary(deriveSummaryFromStudents(studentsRef.current, nextTx))
+      return true
+    } catch (err) {
+      setTxError(
+        err instanceof Error ? `Failed to delete entry: ${err.message}` : 'Failed to delete entry.',
+      )
+      return false
+    } finally {
+      setTxSaving(false)
+    }
+  }
+
+  const scrollToExpenditure = () => {
+    document.getElementById('cr-expenditure')?.scrollIntoView({
+      behavior: 'smooth',
+      block: 'start',
+    })
+  }
+
   const showCrPanel = authStatus === 'authenticated' && isStrictCr(profile)
+  const { extraFunds, totalSpent } = computeLedgerTotals(transactions)
+  const collectedFromStudents = summary?.total_collected ?? 0
+  const remainingFunds = collectedFromStudents + extraFunds - totalSpent
 
   return (
     <div id="top" className="relative flex min-h-svh w-full max-w-full flex-col overflow-x-clip">
@@ -440,14 +614,43 @@ export function App() {
 
               {/* Exclusive CR Fund Management Checklist (Strictly N230121 ONLY) */}
               {showCrPanel && profile && (
-                <CrFundManager
-                  students={students}
-                  loading={studentsLoading}
-                  saving={studentsSaving}
-                  error={studentsError}
-                  onSaveChanges={handleSaveChanges}
-                  onRefresh={() => void fetchStudentsForCr(profile)}
-                />
+                <>
+                  <CrFundManager
+                    students={students}
+                    extraFunds={extraFunds}
+                    totalSpent={totalSpent}
+                    loading={studentsLoading}
+                    saving={studentsSaving}
+                    error={studentsError}
+                    onSaveChanges={handleSaveChanges}
+                    onRefresh={() => void fetchStudentsForCr(profile)}
+                    onOpenExpenditureModal={() => {
+                      setTxError(null)
+                      setTxModalMode('EXPENSE')
+                    }}
+                    onOpenAddFundsModal={() => {
+                      setTxError(null)
+                      setTxModalMode('FUND')
+                    }}
+                    onViewExpenditure={scrollToExpenditure}
+                  />
+
+                  <FundLedgerSection
+                    transactions={transactions}
+                    collectedFromStudents={collectedFromStudents}
+                    extraFunds={extraFunds}
+                    totalSpent={totalSpent}
+                    remainingFunds={remainingFunds}
+                    loading={txLoading}
+                    saving={txSaving}
+                    error={txError}
+                    onOpenModal={(mode) => {
+                      setTxError(null)
+                      setTxModalMode(mode)
+                    }}
+                    onDelete={handleDeleteTransaction}
+                  />
+                </>
               )}
 
               {/* Event Schedule Timeline */}
@@ -480,6 +683,25 @@ export function App() {
       <AnimatePresence>
         {authStatus === 'authenticated' && profile && showWelcome && (
           <WelcomeModal profile={profile} onContinue={() => setShowWelcome(false)} />
+        )}
+      </AnimatePresence>
+
+      {/* CR Add Expenditure / Add Sponsored Funds Modal */}
+      <AnimatePresence>
+        {showCrPanel && txModalMode && (
+          <FundTransactionModal
+            mode={txModalMode}
+            currentRemaining={remainingFunds}
+            saving={txSaving}
+            error={txError}
+            onClose={() => {
+              if (!txSaving) {
+                setTxModalMode(null)
+                setTxError(null)
+              }
+            }}
+            onSubmit={handleAddTransaction}
+          />
         )}
       </AnimatePresence>
     </div>

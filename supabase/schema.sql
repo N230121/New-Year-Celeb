@@ -49,6 +49,9 @@ update public.students
 set amount_paid = 100
 where has_paid = true and amount_paid = 0;
 
+-- Drop existing trigger temporarily so re-running schema.sql can safely sync gender
+drop trigger if exists trg_students_before_update on public.students;
+
 -- Keep gender classification synced with the official T5 roster
 update public.students
 set gender = case
@@ -141,6 +144,58 @@ revoke insert, delete, truncate on public.students from authenticated;
 grant select on public.students to authenticated;
 grant update (has_paid, amount_paid, updated_at) on public.students to authenticated;
 
+-- 4b. Fund Ledger Table (Expenditures & Extra / Sponsored Funds)
+create table if not exists public.fund_transactions (
+  id uuid primary key default gen_random_uuid(),
+  entry_type text not null
+    check (entry_type in ('EXPENSE', 'FUND')),
+  title text not null
+    check (char_length(trim(title)) > 0),
+  amount integer not null
+    check (amount > 0),
+  created_by text not null default public.current_user_email(),
+  created_at timestamptz not null default now()
+);
+
+comment on table public.fund_transactions is
+  'CR-managed expenditure entries and additional sponsored/own fund additions.';
+
+create index if not exists idx_fund_transactions_created_at
+  on public.fund_transactions (created_at desc);
+create index if not exists idx_fund_transactions_entry_type
+  on public.fund_transactions (entry_type);
+
+alter table public.fund_transactions enable row level security;
+
+drop policy if exists "CR can view fund transactions" on public.fund_transactions;
+drop policy if exists "CR can insert fund transactions" on public.fund_transactions;
+drop policy if exists "CR can delete fund transactions" on public.fund_transactions;
+
+create policy "CR can view fund transactions"
+  on public.fund_transactions
+  for select
+  to authenticated
+  using (public.current_user_email() = 'n230121@rguktn.ac.in');
+
+create policy "CR can insert fund transactions"
+  on public.fund_transactions
+  for insert
+  to authenticated
+  with check (
+    public.current_user_email() = 'n230121@rguktn.ac.in'
+    and created_by = 'n230121@rguktn.ac.in'
+  );
+
+create policy "CR can delete fund transactions"
+  on public.fund_transactions
+  for delete
+  to authenticated
+  using (public.current_user_email() = 'n230121@rguktn.ac.in');
+
+revoke all on public.fund_transactions from anon;
+revoke update, truncate on public.fund_transactions from authenticated;
+grant select, insert, delete on public.fund_transactions to authenticated;
+
 -- 5. SECURITY DEFINER RPC: Verify caller & return ONLY their own profile + role
 create or replace function public.get_my_profile()
 returns jsonb
@@ -207,6 +262,8 @@ declare
   v_boys_paid bigint;
   v_girls_total bigint;
   v_girls_paid bigint;
+  v_extra_funds bigint := 0;
+  v_total_spent bigint := 0;
 begin
   if auth.uid() is null or v_email = '' then
     raise exception 'ACCESS_RESTRICTED: Authentication required.'
@@ -237,6 +294,14 @@ begin
       v_girls_paid
     from public.students;
 
+  select
+    coalesce(sum(amount) filter (where entry_type = 'FUND'), 0),
+    coalesce(sum(amount) filter (where entry_type = 'EXPENSE'), 0)
+    into
+      v_extra_funds,
+      v_total_spent
+    from public.fund_transactions;
+
   return jsonb_build_object(
     'total_students', v_total_students,
     'paid_count', v_paid_count,
@@ -244,7 +309,10 @@ begin
     'boys_total', v_boys_total,
     'boys_paid', v_boys_paid,
     'girls_total', v_girls_total,
-    'girls_paid', v_girls_paid
+    'girls_paid', v_girls_paid,
+    'extra_funds', v_extra_funds,
+    'total_spent', v_total_spent,
+    'remaining_funds', v_total_collected + v_extra_funds - v_total_spent
   );
 end;
 $$;

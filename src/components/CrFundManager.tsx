@@ -5,10 +5,13 @@ import {
   Check,
   CheckCircle2,
   Crown,
+  HeartHandshake,
   Loader2,
   Lock,
   MoreVertical,
   PencilLine,
+  Plus,
+  ReceiptText,
   RefreshCw,
   Search,
   Send,
@@ -27,11 +30,16 @@ export interface PaymentUpdate {
 
 interface CrFundManagerProps {
   students: StudentRecord[]
+  extraFunds: number
+  totalSpent: number
   loading: boolean
   saving: boolean
   error: string | null
   onSaveChanges: (updates: PaymentUpdate[]) => Promise<boolean>
   onRefresh: () => void
+  onOpenExpenditureModal: () => void
+  onOpenAddFundsModal: () => void
+  onViewExpenditure: () => void
 }
 
 const FILTER_OPTIONS: { key: PaymentFilter; label: string }[] = [
@@ -52,11 +60,16 @@ function isPresetAmount(amount: number): boolean {
 
 export function CrFundManager({
   students,
+  extraFunds,
+  totalSpent,
   loading,
   saving,
   error,
   onSaveChanges,
   onRefresh,
+  onOpenExpenditureModal,
+  onOpenAddFundsModal,
+  onViewExpenditure,
 }: CrFundManagerProps) {
   const [query, setQuery] = useState('')
   const [filter, setFilter] = useState<PaymentFilter>('ALL')
@@ -394,72 +407,112 @@ export function CrFundManager({
             </p>
           </div>
 
-          {/* Three Dots Dropdown Menu */}
-          <div ref={menuRef} className="relative shrink-0">
+          {/* Quick Expenditure (+) Button + Three Dots Menu */}
+          <div className="flex shrink-0 items-center gap-2">
             <button
               type="button"
-              onClick={() => setMenuOpen((prev) => !prev)}
-              aria-label="List options"
-              aria-haspopup="menu"
-              aria-expanded={menuOpen}
-              className="flex h-10 w-10 items-center justify-center rounded-xl border border-white/15 bg-white/[0.05] text-slate-200 transition hover:border-amber-200/45 hover:bg-white/[0.1] hover:text-white focus-visible:ring-2 focus-visible:ring-amber-300/50 focus-visible:outline-none"
+              onClick={onOpenExpenditureModal}
+              title="Add expenditure"
+              aria-label="Add expenditure"
+              className="flex h-10 w-10 items-center justify-center rounded-xl border border-amber-300/40 bg-amber-300/14 text-amber-200 transition hover:border-amber-200/70 hover:bg-amber-300/24 hover:text-white focus-visible:ring-2 focus-visible:ring-amber-300/50 focus-visible:outline-none"
             >
-              <MoreVertical className="h-5 w-5" />
+              <Plus className="h-5 w-5 stroke-[2.4]" />
             </button>
 
-            <AnimatePresence>
-              {menuOpen && (
-                <motion.div
-                  initial={{ opacity: 0, scale: 0.94, y: -4 }}
-                  animate={{ opacity: 1, scale: 1, y: 0 }}
-                  exit={{ opacity: 0, scale: 0.95, y: -4 }}
-                  transition={{ duration: 0.16 }}
-                  role="menu"
-                  className="absolute right-0 z-30 mt-2 w-48 overflow-hidden rounded-2xl border border-white/15 bg-[#0b122b]/95 p-1.5 shadow-[0_20px_48px_-12px_rgba(0,0,0,0.85)] backdrop-blur-xl"
-                >
-                  {!isEditing ? (
-                    <button
-                      type="button"
-                      role="menuitem"
-                      onClick={handleStartEditing}
-                      className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-left text-sm font-medium text-amber-200 transition hover:bg-amber-300/12"
-                    >
-                      <PencilLine className="h-4 w-4" />
-                      Edit list
-                    </button>
-                  ) : (
+            <div ref={menuRef} className="relative shrink-0">
+              <button
+                type="button"
+                onClick={() => setMenuOpen((prev) => !prev)}
+                aria-label="List options"
+                aria-haspopup="menu"
+                aria-expanded={menuOpen}
+                className="flex h-10 w-10 items-center justify-center rounded-xl border border-white/15 bg-white/[0.05] text-slate-200 transition hover:border-amber-200/45 hover:bg-white/[0.1] hover:text-white focus-visible:ring-2 focus-visible:ring-amber-300/50 focus-visible:outline-none"
+              >
+                <MoreVertical className="h-5 w-5" />
+              </button>
+
+              <AnimatePresence>
+                {menuOpen && (
+                  <motion.div
+                    initial={{ opacity: 0, scale: 0.94, y: -4 }}
+                    animate={{ opacity: 1, scale: 1, y: 0 }}
+                    exit={{ opacity: 0, scale: 0.95, y: -4 }}
+                    transition={{ duration: 0.16 }}
+                    role="menu"
+                    className="absolute right-0 z-30 mt-2 w-52 overflow-hidden rounded-2xl border border-white/15 bg-[#0b122b]/95 p-1.5 shadow-[0_20px_48px_-12px_rgba(0,0,0,0.85)] backdrop-blur-xl"
+                  >
+                    {!isEditing ? (
+                      <button
+                        type="button"
+                        role="menuitem"
+                        onClick={handleStartEditing}
+                        className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-left text-sm font-medium text-amber-200 transition hover:bg-amber-300/12"
+                      >
+                        <PencilLine className="h-4 w-4" />
+                        Edit list
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        role="menuitem"
+                        onClick={() => {
+                          setMenuOpen(false)
+                          handleCancelEditing()
+                        }}
+                        className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-left text-sm font-medium text-slate-200 transition hover:bg-white/[0.08]"
+                      >
+                        <Lock className="h-4 w-4 text-slate-400" />
+                        Cancel &amp; lock
+                      </button>
+                    )}
+
                     <button
                       type="button"
                       role="menuitem"
                       onClick={() => {
                         setMenuOpen(false)
-                        handleCancelEditing()
+                        onViewExpenditure()
                       }}
-                      className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-left text-sm font-medium text-slate-200 transition hover:bg-white/[0.08]"
+                      className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-left text-sm font-medium text-rose-200 transition hover:bg-rose-400/12"
                     >
-                      <Lock className="h-4 w-4 text-slate-400" />
-                      Cancel &amp; lock
+                      <ReceiptText className="h-4 w-4" />
+                      Expenditure
                     </button>
-                  )}
 
-                  <button
-                    type="button"
-                    role="menuitem"
-                    disabled={loading || isEditing}
-                    onClick={() => {
-                      setMenuOpen(false)
-                      onRefresh()
-                    }}
-                    className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-left text-sm font-medium text-slate-200 transition hover:bg-white/[0.08] disabled:cursor-not-allowed disabled:opacity-45"
-                  >
-                    <RefreshCw
-                      className={`h-4 w-4 text-cyan-300 ${loading ? 'animate-spin' : ''}`}
-                    />
-                    Sync list
-                  </button>
-                </motion.div>
-              )}
-            </AnimatePresence>
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setMenuOpen(false)
+                        onOpenAddFundsModal()
+                      }}
+                      className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-left text-sm font-medium text-emerald-200 transition hover:bg-emerald-400/12"
+                    >
+                      <HeartHandshake className="h-4 w-4" />
+                      Add funds (Sponsor)
+                    </button>
+
+                    <div className="my-1 border-t border-white/[0.08]" />
+
+                    <button
+                      type="button"
+                      role="menuitem"
+                      disabled={loading || isEditing}
+                      onClick={() => {
+                        setMenuOpen(false)
+                        onRefresh()
+                      }}
+                      className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-left text-sm font-medium text-slate-200 transition hover:bg-white/[0.08] disabled:cursor-not-allowed disabled:opacity-45"
+                    >
+                      <RefreshCw
+                        className={`h-4 w-4 text-cyan-300 ${loading ? 'animate-spin' : ''}`}
+                      />
+                      Sync list
+                    </button>
+                  </motion.div>
+                )}
+              </AnimatePresence>
+            </div>
           </div>
         </div>
 
@@ -478,42 +531,79 @@ export function CrFundManager({
           )}
         </AnimatePresence>
 
-        {/* Summary Strip Including Boys & Girls Breakdown */}
-        <div className="mt-5 grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-5 sm:gap-3">
-          <div className="rounded-2xl border border-white/[0.08] bg-white/[0.03] px-3 py-2.5 sm:px-3.5 sm:py-3">
-            <span className="text-[11px] font-medium text-slate-400">Paid</span>
-            <p className="font-mono-num mt-0.5 text-lg font-bold text-emerald-300 sm:text-xl">
-              {stats.paid}
-              <span className="ml-1 text-xs font-normal text-slate-400">/ {stats.total}</span>
-            </p>
-          </div>
-          <div className="rounded-2xl border border-white/[0.08] bg-white/[0.03] px-3 py-2.5 sm:px-3.5 sm:py-3">
-            <span className="text-[11px] font-medium text-slate-400">Still to give</span>
-            <p className="font-mono-num mt-0.5 text-lg font-bold text-rose-300 sm:text-xl">
-              {stats.unpaid}
-            </p>
-          </div>
-          <div className="rounded-2xl border border-white/[0.08] bg-white/[0.03] px-3 py-2.5 sm:px-3.5 sm:py-3">
-            <span className="text-[11px] font-medium text-slate-400">Collected</span>
-            <p className="font-mono-num mt-0.5 text-lg font-bold text-amber-200 sm:text-xl">
-              {formatInr(stats.collected)}
-            </p>
-          </div>
-          <div className="rounded-2xl border border-sky-300/20 bg-sky-400/[0.05] px-3 py-2.5 sm:px-3.5 sm:py-3">
-            <span className="text-[11px] font-medium text-sky-200/80">Boys gave</span>
-            <p className="font-mono-num mt-0.5 text-lg font-bold text-sky-200 sm:text-xl">
-              {stats.boysPaid}
-              <span className="ml-1 text-xs font-normal text-slate-400">/ {stats.boysTotal}</span>
-            </p>
-          </div>
-          <div className="col-span-2 rounded-2xl border border-pink-300/20 bg-pink-400/[0.05] px-3 py-2.5 sm:col-span-1 sm:px-3.5 sm:py-3">
-            <span className="text-[11px] font-medium text-pink-200/80">Girls gave</span>
-            <p className="font-mono-num mt-0.5 text-lg font-bold text-pink-200 sm:text-xl">
-              {stats.girlsPaid}
-              <span className="ml-1 text-xs font-normal text-slate-400">/ {stats.girlsTotal}</span>
-            </p>
-          </div>
-        </div>
+        {/* Summary Strip Including Remaining Funds & Boys/Girls Breakdown */}
+        {(() => {
+          const remaining = stats.collected + extraFunds - totalSpent
+          return (
+            <div className="mt-5 grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-6 sm:gap-3">
+              <div className="rounded-2xl border border-white/[0.08] bg-white/[0.03] px-3 py-2.5 sm:px-3.5 sm:py-3">
+                <span className="text-[11px] font-medium text-slate-400">Paid</span>
+                <p className="font-mono-num mt-0.5 text-lg font-bold text-emerald-300 sm:text-xl">
+                  {stats.paid}
+                  <span className="ml-1 text-xs font-normal text-slate-400">/ {stats.total}</span>
+                </p>
+              </div>
+              <div className="rounded-2xl border border-white/[0.08] bg-white/[0.03] px-3 py-2.5 sm:px-3.5 sm:py-3">
+                <span className="text-[11px] font-medium text-slate-400">Still to give</span>
+                <p className="font-mono-num mt-0.5 text-lg font-bold text-rose-300 sm:text-xl">
+                  {stats.unpaid}
+                </p>
+              </div>
+              <div className="rounded-2xl border border-white/[0.08] bg-white/[0.03] px-3 py-2.5 sm:px-3.5 sm:py-3">
+                <span className="text-[11px] font-medium text-slate-400">Collected</span>
+                <p className="font-mono-num mt-0.5 text-lg font-bold text-amber-200 sm:text-xl">
+                  {formatInr(stats.collected)}
+                </p>
+                {extraFunds > 0 && (
+                  <p className="font-mono-num mt-0.5 text-[10px] text-emerald-300/90">
+                    +{formatInr(extraFunds)} extra
+                  </p>
+                )}
+              </div>
+              <button
+                type="button"
+                onClick={onViewExpenditure}
+                className={`rounded-2xl border px-3 py-2.5 text-left transition hover:brightness-110 sm:px-3.5 sm:py-3 ${
+                  remaining < 0
+                    ? 'border-rose-400/35 bg-rose-500/12'
+                    : 'border-cyan-300/25 bg-cyan-400/[0.06]'
+                }`}
+              >
+                <span className="text-[11px] font-medium text-cyan-100/85">Remaining</span>
+                <p
+                  className={`font-mono-num mt-0.5 text-lg font-bold sm:text-xl ${
+                    remaining < 0 ? 'text-rose-200' : 'text-cyan-200'
+                  }`}
+                >
+                  {formatInr(remaining)}
+                </p>
+                {totalSpent > 0 && (
+                  <p className="font-mono-num mt-0.5 text-[10px] text-rose-300/90">
+                    −{formatInr(totalSpent)} spent
+                  </p>
+                )}
+              </button>
+              <div className="rounded-2xl border border-sky-300/20 bg-sky-400/[0.05] px-3 py-2.5 sm:px-3.5 sm:py-3">
+                <span className="text-[11px] font-medium text-sky-200/80">Boys gave</span>
+                <p className="font-mono-num mt-0.5 text-lg font-bold text-sky-200 sm:text-xl">
+                  {stats.boysPaid}
+                  <span className="ml-1 text-xs font-normal text-slate-400">
+                    / {stats.boysTotal}
+                  </span>
+                </p>
+              </div>
+              <div className="rounded-2xl border border-pink-300/20 bg-pink-400/[0.05] px-3 py-2.5 sm:px-3.5 sm:py-3">
+                <span className="text-[11px] font-medium text-pink-200/80">Girls gave</span>
+                <p className="font-mono-num mt-0.5 text-lg font-bold text-pink-200 sm:text-xl">
+                  {stats.girlsPaid}
+                  <span className="ml-1 text-xs font-normal text-slate-400">
+                    / {stats.girlsTotal}
+                  </span>
+                </p>
+              </div>
+            </div>
+          )
+        })()}
 
         {/* Search & Filter Controls (text-base on mobile prevents iOS/Android auto-zoom!) */}
         <div className="mt-5 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
