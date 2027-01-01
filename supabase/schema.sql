@@ -262,8 +262,6 @@ declare
   v_boys_paid bigint;
   v_girls_total bigint;
   v_girls_paid bigint;
-  v_extra_funds bigint := 0;
-  v_total_spent bigint := 0;
 begin
   if auth.uid() is null or v_email = '' then
     raise exception 'ACCESS_RESTRICTED: Authentication required.'
@@ -294,14 +292,6 @@ begin
       v_girls_paid
     from public.students;
 
-  select
-    coalesce(sum(amount) filter (where entry_type = 'FUND'), 0),
-    coalesce(sum(amount) filter (where entry_type = 'EXPENSE'), 0)
-    into
-      v_extra_funds,
-      v_total_spent
-    from public.fund_transactions;
-
   return jsonb_build_object(
     'total_students', v_total_students,
     'paid_count', v_paid_count,
@@ -309,10 +299,7 @@ begin
     'boys_total', v_boys_total,
     'boys_paid', v_boys_paid,
     'girls_total', v_girls_total,
-    'girls_paid', v_girls_paid,
-    'extra_funds', v_extra_funds,
-    'total_spent', v_total_spent,
-    'remaining_funds', v_total_collected + v_extra_funds - v_total_spent
+    'girls_paid', v_girls_paid
   );
 end;
 $$;

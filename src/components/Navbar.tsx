@@ -1,4 +1,13 @@
-import { Clock, Crown, LogOut, ShieldCheck, Sparkles, Users, Wallet } from 'lucide-react'
+import {
+  Clock,
+  Crown,
+  LogOut,
+  ReceiptText,
+  ShieldCheck,
+  Sparkles,
+  Users,
+  Wallet,
+} from 'lucide-react'
 import { formatInr } from '../lib/auth'
 import { APP_TITLE } from '../lib/constants'
 import type { FundSummary, UserProfile } from '../types/app'
@@ -22,15 +31,12 @@ export function Navbar({
   const totalStudents = summary?.total_students ?? 0
   const remainingCount = Math.max(0, totalStudents - paidCount)
   const totalCollected = summary?.total_collected ?? 0
-  const extraFunds = summary?.extra_funds ?? 0
-  const totalSpent = summary?.total_spent ?? 0
-  const remainingFunds = summary?.remaining_funds ?? totalCollected + extraFunds - totalSpent
-  const showLedgerStats = totalSpent > 0 || extraFunds > 0
   const boysPaid = summary?.boys_paid ?? 0
   const boysTotal = summary?.boys_total ?? 0
   const girlsPaid = summary?.girls_paid ?? 0
   const girlsTotal = summary?.girls_total ?? 0
   const isInitialLoading = summaryLoading && !summary
+  const isCr = profile?.role === 'CR'
 
   return (
     <header className="sticky top-0 z-40 w-full max-w-full overflow-x-clip border-b border-white/[0.08] bg-[#050816]/85 backdrop-blur-xl">
@@ -57,7 +63,7 @@ export function Navbar({
         {profile ? (
           <div className="flex shrink-0 items-center gap-1.5 sm:gap-3">
             <div className="flex items-center gap-1.5 rounded-full border border-white/10 bg-white/[0.04] px-2 py-1 sm:gap-2 sm:px-3 sm:py-1.5">
-              {profile.role === 'CR' ? (
+              {isCr ? (
                 <span className="inline-flex items-center gap-1 rounded-full border border-amber-300/40 bg-amber-300/15 px-1.5 py-0.5 text-[9px] font-bold tracking-wider text-amber-200 uppercase sm:px-2 sm:text-[10px]">
                   <Crown className="h-2.5 w-2.5 sm:h-3 sm:w-3" />
                   CR
@@ -138,8 +144,8 @@ export function Navbar({
               •
             </span>
 
-            {/* Row 2 on mobile (inline on desktop): Boys, Girls & optional Spent/Remaining */}
-            <div className="flex flex-wrap items-center justify-center gap-x-2.5 gap-y-1 text-[11px] sm:gap-x-4 sm:text-[13px]">
+            {/* Row 2 on mobile (inline on desktop): Boys & Girls gave */}
+            <div className="flex items-center justify-center gap-x-3 text-[11px] sm:gap-x-4 sm:text-[13px]">
               <span className="inline-flex items-center gap-1 font-medium whitespace-nowrap text-sky-200">
                 <span className="h-1.5 w-1.5 rounded-full bg-sky-300" />
                 <span className="font-mono-num font-bold text-white">
@@ -159,43 +165,34 @@ export function Navbar({
                 </span>
                 <span className="text-pink-200/85">girls</span>
               </span>
-
-              {showLedgerStats && !isInitialLoading && (
-                <>
-                  {totalSpent > 0 && (
-                    <>
-                      <span aria-hidden="true" className="text-slate-600">
-                        •
-                      </span>
-                      <span className="inline-flex items-center gap-1 font-medium whitespace-nowrap text-rose-200">
-                        <span className="font-mono-num font-bold text-rose-100">
-                          {formatInr(totalSpent)}
-                        </span>
-                        <span className="text-rose-200/80">spent</span>
-                      </span>
-                    </>
-                  )}
-
-                  <span aria-hidden="true" className="text-slate-600">
-                    •
-                  </span>
-                  <span
-                    className={`inline-flex items-center gap-1 font-medium whitespace-nowrap ${
-                      remainingFunds < 0 ? 'text-rose-200' : 'text-cyan-200'
-                    }`}
-                  >
-                    <span className="font-mono-num font-bold text-white">
-                      {formatInr(remainingFunds)}
-                    </span>
-                    <span className={remainingFunds < 0 ? 'text-rose-200/85' : 'text-cyan-200/85'}>
-                      left
-                    </span>
-                  </span>
-                </>
-              )}
             </div>
           </div>
         </div>
+      )}
+
+      {/* CR-Only Quick Navigation Strip (Fund Management & Expenditure) */}
+      {isCr && (
+        <nav
+          aria-label="CR navigation"
+          className="border-t border-amber-200/15 bg-amber-300/[0.04]"
+        >
+          <div className="mx-auto flex max-w-6xl items-center justify-center gap-2 px-3 py-1.5 sm:px-6">
+            <a
+              href="#fund-management"
+              className="inline-flex items-center gap-1.5 rounded-full border border-white/12 bg-white/[0.04] px-3 py-1 text-[11px] font-semibold text-slate-200 transition hover:border-amber-200/45 hover:bg-amber-300/12 hover:text-amber-100 sm:text-xs"
+            >
+              <Users className="h-3.5 w-3.5 text-amber-200" />
+              Fund Management
+            </a>
+            <a
+              href="#expenditure"
+              className="inline-flex items-center gap-1.5 rounded-full border border-rose-300/35 bg-rose-400/10 px-3 py-1 text-[11px] font-semibold text-rose-100 transition hover:border-rose-300/60 hover:bg-rose-400/20 hover:text-white sm:text-xs"
+            >
+              <ReceiptText className="h-3.5 w-3.5 text-rose-300" />
+              Expenditure
+            </a>
+          </div>
+        </nav>
       )}
     </header>
   )

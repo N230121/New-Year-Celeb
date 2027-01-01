@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
 import {
   AlertCircle,
+  Crown,
   HeartHandshake,
   Loader2,
   Plus,
@@ -62,12 +63,12 @@ export function FundLedgerSection({
 
   return (
     <motion.section
-      id="cr-expenditure"
+      id="expenditure"
       initial={{ opacity: 0, y: 16 }}
       animate={{ opacity: 1, y: 0 }}
       transition={{ duration: 0.35, ease: 'easeOut' }}
-      aria-label="Expenditure and Extra Funds Ledger"
-      className="mx-auto w-full max-w-5xl min-w-0 scroll-mt-28"
+      aria-label="CR Expenditure and Extra Funds"
+      className="mx-auto w-full max-w-5xl min-w-0 scroll-mt-40"
     >
       <div className="glass-panel relative min-w-0 overflow-hidden rounded-3xl border-amber-200/20 p-4 sm:p-7">
         <div
@@ -78,15 +79,21 @@ export function FundLedgerSection({
         {/* Header + Action Buttons */}
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <div>
-            <span className="inline-flex items-center gap-1.5 rounded-full border border-rose-300/30 bg-rose-400/10 px-2.5 py-0.5 text-[10px] font-bold tracking-[0.14em] text-rose-200 uppercase">
-              <ReceiptText className="h-3 w-3" />
-              Expenditure &amp; Extra Funds
-            </span>
-            <h3 className="font-display mt-2 text-xl font-bold tracking-tight text-white sm:text-2xl">
-              Fund Usage &amp; Balance
-            </h3>
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-amber-300/35 bg-amber-300/12 px-2.5 py-0.5 text-[10px] font-bold tracking-[0.14em] text-amber-200 uppercase">
+                <Crown className="h-3 w-3" />
+                CR Exclusive • N230121
+              </span>
+              <span className="inline-flex items-center gap-1 rounded-full border border-rose-300/30 bg-rose-400/10 px-2.5 py-0.5 text-[10px] font-semibold tracking-wider text-rose-200 uppercase">
+                <ReceiptText className="h-3 w-3" />
+                Private Ledger
+              </span>
+            </div>
+            <h2 className="font-display mt-2 text-2xl font-bold tracking-tight text-white sm:text-3xl">
+              Expenditure
+            </h2>
             <p className="mt-0.5 text-xs text-slate-400 sm:text-sm">
-              Track every expense and any own or sponsored funds to see the live remaining balance.
+              Only CR can view and edit expenses or add own/sponsored funds. Remaining balance is calculated automatically.
             </p>
           </div>
 

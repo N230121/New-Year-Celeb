@@ -17,9 +17,6 @@ export interface FundSummary {
   boys_paid: number
   girls_total: number
   girls_paid: number
-  extra_funds: number
-  total_spent: number
-  remaining_funds: number
 }
 
 export type FundTransactionType = 'EXPENSE' | 'FUND'

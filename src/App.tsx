@@ -69,10 +69,7 @@ function computeLedgerTotals(txList: FundTransaction[]): {
   return { extraFunds, totalSpent }
 }
 
-function deriveSummaryFromStudents(
-  list: StudentRecord[],
-  txList: FundTransaction[] = [],
-): FundSummary {
+function deriveSummaryFromStudents(list: StudentRecord[]): FundSummary {
   let paidCount = 0
   let totalCollected = 0
   let boysTotal = 0
@@ -95,8 +92,6 @@ function deriveSummaryFromStudents(
     }
   }
 
-  const { extraFunds, totalSpent } = computeLedgerTotals(txList)
-
   return {
     total_students: list.length,
     paid_count: paidCount,
@@ -105,9 +100,6 @@ function deriveSummaryFromStudents(
     boys_paid: boysPaid,
     girls_total: girlsTotal,
     girls_paid: girlsPaid,
-    extra_funds: extraFunds,
-    total_spent: totalSpent,
-    remaining_funds: totalCollected + extraFunds - totalSpent,
   }
 }
 
@@ -175,8 +167,6 @@ export function App() {
       const paidCount = Number(payload.paid_count ?? 0)
       const totalStudents = Number(payload.total_students)
       const totalCollected = Number(payload.total_collected ?? paidCount * CONTRIBUTION_AMOUNT_INR)
-      const extraFunds = Number(payload.extra_funds ?? 0)
-      const totalSpent = Number(payload.total_spent ?? 0)
       setSummary({
         total_students: totalStudents,
         paid_count: paidCount,
@@ -187,11 +177,6 @@ export function App() {
           payload.girls_total ?? Math.max(0, totalStudents - BOY_ROLL_NUMBERS.size),
         ),
         girls_paid: Number(payload.girls_paid ?? 0),
-        extra_funds: extraFunds,
-        total_spent: totalSpent,
-        remaining_funds: Number(
-          payload.remaining_funds ?? totalCollected + extraFunds - totalSpent,
-        ),
       })
     } finally {
       setSummaryLoading(false)
@@ -253,13 +238,14 @@ export function App() {
         setStudents(nextStudents)
       }
 
-      let nextTx = transactionsRef.current
       if (txRes.error) {
         setTxError(
           `${txRes.error.message} (Tip: re-run updated supabase/schema.sql to create the fund_transactions table.)`,
         )
       } else {
-        nextTx = ((txRes.data ?? []) as Array<Partial<FundTransaction>>).map((row) => ({
+        const nextTx: FundTransaction[] = (
+          (txRes.data ?? []) as Array<Partial<FundTransaction>>
+        ).map((row) => ({
           id: String(row.id ?? ''),
           entry_type: row.entry_type === 'FUND' ? 'FUND' : 'EXPENSE',
           title: String(row.title ?? ''),
@@ -272,7 +258,7 @@ export function App() {
       }
 
       if (!studentsRes.error) {
-        setSummary(deriveSummaryFromStudents(nextStudents, nextTx))
+        setSummary(deriveSummaryFromStudents(nextStudents))
       }
     } catch (err) {
       setStudentsError(
@@ -481,7 +467,7 @@ export function App() {
       })
       setStudents(nextList)
       studentsRef.current = nextList
-      setSummary(deriveSummaryFromStudents(nextList, transactionsRef.current))
+      setSummary(deriveSummaryFromStudents(nextList))
 
       return true
     } catch (err) {
@@ -530,7 +516,6 @@ export function App() {
       const nextTx = [created, ...transactionsRef.current]
       transactionsRef.current = nextTx
       setTransactions(nextTx)
-      setSummary(deriveSummaryFromStudents(studentsRef.current, nextTx))
       return true
     } catch (err) {
       setTxError(
@@ -555,7 +540,6 @@ export function App() {
       const nextTx = transactionsRef.current.filter((item) => item.id !== id)
       transactionsRef.current = nextTx
       setTransactions(nextTx)
-      setSummary(deriveSummaryFromStudents(studentsRef.current, nextTx))
       return true
     } catch (err) {
       setTxError(
@@ -565,13 +549,6 @@ export function App() {
     } finally {
       setTxSaving(false)
     }
-  }
-
-  const scrollToExpenditure = () => {
-    document.getElementById('cr-expenditure')?.scrollIntoView({
-      behavior: 'smooth',
-      block: 'start',
-    })
   }
 
   const showCrPanel = authStatus === 'authenticated' && isStrictCr(profile)
@@ -617,22 +594,11 @@ export function App() {
                 <>
                   <CrFundManager
                     students={students}
-                    extraFunds={extraFunds}
-                    totalSpent={totalSpent}
                     loading={studentsLoading}
                     saving={studentsSaving}
                     error={studentsError}
                     onSaveChanges={handleSaveChanges}
                     onRefresh={() => void fetchStudentsForCr(profile)}
-                    onOpenExpenditureModal={() => {
-                      setTxError(null)
-                      setTxModalMode('EXPENSE')
-                    }}
-                    onOpenAddFundsModal={() => {
-                      setTxError(null)
-                      setTxModalMode('FUND')
-                    }}
-                    onViewExpenditure={scrollToExpenditure}
                   />
 
                   <FundLedgerSection
