@@ -31,6 +31,8 @@ export interface StudentRecord {
 }
 
 export type PaymentFilter = 'ALL' | 'PAID' | 'UNPAID'
+export type GenderFilter = 'ALL' | StudentGender
+export type AmountFilter = 'ALL' | number
 
 export type AuthStatus =
   | 'loading'

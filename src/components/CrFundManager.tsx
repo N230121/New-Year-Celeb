@@ -12,11 +12,12 @@ import {
   RefreshCw,
   Search,
   Send,
+  SlidersHorizontal,
   X,
 } from 'lucide-react'
 import { formatInr } from '../lib/auth'
 import { CONTRIBUTION_AMOUNT_INR, PRESET_AMOUNTS } from '../lib/constants'
-import type { PaymentFilter, StudentRecord } from '../types/app'
+import type { AmountFilter, GenderFilter, PaymentFilter, StudentRecord } from '../types/app'
 
 export interface PaymentUpdate {
   student_id: string
@@ -39,6 +40,12 @@ const FILTER_OPTIONS: { key: PaymentFilter; label: string }[] = [
   { key: 'UNPAID', label: 'Unpaid' },
 ]
 
+const GENDER_FILTER_OPTIONS: { key: GenderFilter; label: string }[] = [
+  { key: 'ALL', label: 'All' },
+  { key: 'M', label: 'Boys' },
+  { key: 'F', label: 'Girls' },
+]
+
 function isPresetAmount(amount: number): boolean {
   return (PRESET_AMOUNTS as readonly number[]).includes(amount)
 }
@@ -53,6 +60,9 @@ export function CrFundManager({
 }: CrFundManagerProps) {
   const [query, setQuery] = useState('')
   const [filter, setFilter] = useState<PaymentFilter>('ALL')
+  const [genderFilter, setGenderFilter] = useState<GenderFilter>('ALL')
+  const [amountFilter, setAmountFilter] = useState<AmountFilter>('ALL')
+  const [filtersOpen, setFiltersOpen] = useState(false)
   const [isEditing, setIsEditing] = useState(false)
   const [menuOpen, setMenuOpen] = useState(false)
   const [draftAmounts, setDraftAmounts] = useState<Map<string, number>>(() => new Map())
@@ -146,6 +156,33 @@ export function CrFundManager({
     }
   }, [students, draftAmounts])
 
+  const amountOptions = useMemo(() => {
+    const counts = new Map<number, number>()
+    for (const preset of PRESET_AMOUNTS) {
+      counts.set(preset, 0)
+    }
+    for (const student of students) {
+      const amount = draftAmounts.has(student.student_id)
+        ? (draftAmounts.get(student.student_id) ?? 0)
+        : student.amount_paid
+      if (amount > 0) {
+        counts.set(amount, (counts.get(amount) ?? 0) + 1)
+      }
+    }
+    if (typeof amountFilter === 'number' && !counts.has(amountFilter)) {
+      counts.set(amountFilter, 0)
+    }
+
+    const customAmounts = Array.from(counts.keys())
+      .filter((amount) => !isPresetAmount(amount))
+      .sort((a, b) => b - a)
+
+    return [...PRESET_AMOUNTS, ...customAmounts].map((amount) => ({
+      amount,
+      count: counts.get(amount) ?? 0,
+    }))
+  }, [students, draftAmounts, amountFilter])
+
   const filteredStudents = useMemo(() => {
     const q = query.trim().toLowerCase()
     return students.filter((student) => {
@@ -155,6 +192,8 @@ export function CrFundManager({
       const isPaid = amount > 0
       if (filter === 'PAID' && !isPaid) return false
       if (filter === 'UNPAID' && isPaid) return false
+      if (genderFilter !== 'ALL' && student.gender !== genderFilter) return false
+      if (typeof amountFilter === 'number' && amount !== amountFilter) return false
       if (!q) return true
       return (
         student.roll_no.toLowerCase().includes(q) ||
@@ -162,7 +201,33 @@ export function CrFundManager({
         (student.name ?? '').toLowerCase().includes(q)
       )
     })
-  }, [students, filter, query, draftAmounts])
+  }, [students, filter, genderFilter, amountFilter, query, draftAmounts])
+
+  const activeExtraFilterCount =
+    (genderFilter !== 'ALL' ? 1 : 0) + (amountFilter !== 'ALL' ? 1 : 0)
+  const hasAnyFilter =
+    Boolean(query.trim()) || filter !== 'ALL' || activeExtraFilterCount > 0
+
+  const handlePaymentFilterChange = (next: PaymentFilter) => {
+    setFilter(next)
+    if (next === 'UNPAID') {
+      setAmountFilter('ALL')
+    }
+  }
+
+  const handleAmountFilterChange = (next: AmountFilter) => {
+    setAmountFilter(next)
+    if (next !== 'ALL' && filter === 'UNPAID') {
+      setFilter('PAID')
+    }
+  }
+
+  const resetAllFilters = () => {
+    setQuery('')
+    setFilter('ALL')
+    setGenderFilter('ALL')
+    setAmountFilter('ALL')
+  }
 
   const handleCardToggle = (student: StudentRecord) => {
     if (!isEditing || saving) return
@@ -452,26 +517,49 @@ export function CrFundManager({
 
         {/* Search & Filter Controls (text-base on mobile prevents iOS/Android auto-zoom!) */}
         <div className="mt-5 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-          <div className="relative flex-1">
-            <Search className="pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 text-slate-400" />
-            <input
-              type="search"
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              placeholder="Search roll no, student ID, or name…"
-              aria-label="Search students by roll number, student ID, or name"
-              className="h-11 w-full rounded-xl border border-white/12 bg-slate-950/60 pr-9 pl-10 text-base text-white placeholder:text-slate-500 focus:border-amber-200/50 focus:ring-2 focus:ring-amber-300/25 focus:outline-none sm:text-sm"
-            />
-            {query && (
-              <button
-                type="button"
-                onClick={() => setQuery('')}
-                aria-label="Clear search"
-                className="absolute top-1/2 right-2.5 flex h-6 w-6 -translate-y-1/2 items-center justify-center rounded-full text-slate-400 hover:bg-white/10 hover:text-white"
-              >
-                <X className="h-3.5 w-3.5" />
-              </button>
-            )}
+          <div className="flex flex-1 items-center gap-2">
+            <div className="relative min-w-0 flex-1">
+              <Search className="pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 text-slate-400" />
+              <input
+                type="search"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                placeholder="Search roll no, student ID, or name…"
+                aria-label="Search students by roll number, student ID, or name"
+                className="h-11 w-full rounded-xl border border-white/12 bg-slate-950/60 pr-9 pl-10 text-base text-white placeholder:text-slate-500 focus:border-amber-200/50 focus:ring-2 focus:ring-amber-300/25 focus:outline-none sm:text-sm"
+              />
+              {query && (
+                <button
+                  type="button"
+                  onClick={() => setQuery('')}
+                  aria-label="Clear search"
+                  className="absolute top-1/2 right-2.5 flex h-6 w-6 -translate-y-1/2 items-center justify-center rounded-full text-slate-400 hover:bg-white/10 hover:text-white"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              )}
+            </div>
+
+            <button
+              type="button"
+              onClick={() => setFiltersOpen((prev) => !prev)}
+              aria-expanded={filtersOpen}
+              aria-controls="cr-extra-filters"
+              aria-label="Toggle gender and amount filters"
+              className={`inline-flex h-11 shrink-0 items-center justify-center gap-1.5 rounded-xl border px-3 text-xs font-semibold transition focus-visible:ring-2 focus-visible:ring-amber-300/40 focus-visible:outline-none sm:px-3.5 ${
+                filtersOpen || activeExtraFilterCount > 0
+                  ? 'border-amber-300/45 bg-amber-300/12 text-amber-200 hover:bg-amber-300/18'
+                  : 'border-white/12 bg-slate-950/60 text-slate-200 hover:border-white/25 hover:bg-white/[0.06]'
+              }`}
+            >
+              <SlidersHorizontal className="h-4 w-4" />
+              <span>Filter</span>
+              {activeExtraFilterCount > 0 && (
+                <span className="font-mono-num flex h-4.5 min-w-4.5 items-center justify-center rounded-full bg-amber-300 px-1 text-[10px] font-bold text-slate-950">
+                  {activeExtraFilterCount}
+                </span>
+              )}
+            </button>
           </div>
 
           <div
@@ -493,7 +581,7 @@ export function CrFundManager({
                   type="button"
                   role="tab"
                   aria-selected={active}
-                  onClick={() => setFilter(option.key)}
+                  onClick={() => handlePaymentFilterChange(option.key)}
                   className={`relative rounded-lg px-3 py-2 text-xs font-semibold transition sm:px-3.5 ${
                     active ? 'text-slate-950' : 'text-slate-300 hover:text-white'
                   }`}
@@ -520,6 +608,195 @@ export function CrFundManager({
             })}
           </div>
         </div>
+
+        {/* Collapsible Gender & Money Paid Filter Panel */}
+        <AnimatePresence initial={false}>
+          {filtersOpen && (
+            <motion.div
+              id="cr-extra-filters"
+              initial={{ height: 0, opacity: 0 }}
+              animate={{ height: 'auto', opacity: 1 }}
+              exit={{ height: 0, opacity: 0 }}
+              transition={{ duration: 0.2, ease: 'easeOut' }}
+              className="overflow-hidden"
+            >
+              <div className="mt-3 rounded-2xl border border-white/10 bg-slate-950/55 p-3.5 sm:p-4">
+                <div className="flex flex-col gap-3.5 sm:flex-row sm:items-start sm:justify-between sm:gap-6">
+                  {/* Boys / Girls Filter */}
+                  <div>
+                    <p className="mb-2 text-[11px] font-semibold tracking-wider text-slate-400 uppercase">
+                      Girls / Boys
+                    </p>
+                    <div
+                      role="group"
+                      aria-label="Filter by boys or girls"
+                      className="flex flex-wrap gap-1.5"
+                    >
+                      {GENDER_FILTER_OPTIONS.map((option) => {
+                        const active = genderFilter === option.key
+                        const count =
+                          option.key === 'ALL'
+                            ? stats.total
+                            : option.key === 'M'
+                              ? stats.boysTotal
+                              : stats.girlsTotal
+                        const activeClass =
+                          option.key === 'M'
+                            ? 'border-sky-300/60 bg-sky-400/20 text-sky-100'
+                            : option.key === 'F'
+                              ? 'border-pink-300/60 bg-pink-400/20 text-pink-100'
+                              : 'border-amber-200/70 bg-amber-300/20 text-amber-100'
+                        return (
+                          <button
+                            key={option.key}
+                            type="button"
+                            aria-pressed={active}
+                            onClick={() => setGenderFilter(option.key)}
+                            className={`inline-flex min-h-8 items-center gap-1.5 rounded-xl border px-3 text-xs font-semibold transition ${
+                              active
+                                ? activeClass
+                                : 'border-white/12 bg-white/[0.04] text-slate-300 hover:border-white/25 hover:text-white'
+                            }`}
+                          >
+                            {option.key === 'M' && (
+                              <span className="h-1.5 w-1.5 rounded-full bg-sky-300" />
+                            )}
+                            {option.key === 'F' && (
+                              <span className="h-1.5 w-1.5 rounded-full bg-pink-300" />
+                            )}
+                            <span>{option.label}</span>
+                            <span
+                              className={`font-mono-num text-[10px] ${
+                                active ? 'opacity-90' : 'text-slate-400'
+                              }`}
+                            >
+                              {count}
+                            </span>
+                          </button>
+                        )
+                      })}
+                    </div>
+                  </div>
+
+                  {/* Money Paid Filter */}
+                  <div className="min-w-0 flex-1">
+                    <p className="mb-2 text-[11px] font-semibold tracking-wider text-slate-400 uppercase">
+                      Money Paid
+                    </p>
+                    <div
+                      role="group"
+                      aria-label="Filter by money paid"
+                      className="flex flex-wrap gap-1.5"
+                    >
+                      <button
+                        type="button"
+                        aria-pressed={amountFilter === 'ALL'}
+                        onClick={() => handleAmountFilterChange('ALL')}
+                        className={`inline-flex min-h-8 items-center gap-1.5 rounded-xl border px-3 text-xs font-semibold transition ${
+                          amountFilter === 'ALL'
+                            ? 'border-amber-200/70 bg-amber-300/20 text-amber-100'
+                            : 'border-white/12 bg-white/[0.04] text-slate-300 hover:border-white/25 hover:text-white'
+                        }`}
+                      >
+                        Any amount
+                      </button>
+
+                      {amountOptions.map(({ amount, count }) => {
+                        const active = amountFilter === amount
+                        return (
+                          <button
+                            key={amount}
+                            type="button"
+                            aria-pressed={active}
+                            onClick={() => handleAmountFilterChange(active ? 'ALL' : amount)}
+                            className={`font-mono-num inline-flex min-h-8 items-center gap-1.5 rounded-xl border px-3 text-xs font-semibold transition ${
+                              active
+                                ? 'border-emerald-300/60 bg-emerald-400/20 text-emerald-100'
+                                : 'border-white/12 bg-white/[0.04] text-slate-300 hover:border-emerald-300/35 hover:text-white'
+                            }`}
+                          >
+                            <span>₹{amount}</span>
+                            <span
+                              className={`text-[10px] ${
+                                active ? 'text-emerald-200' : 'text-slate-400'
+                              }`}
+                            >
+                              {count}
+                            </span>
+                          </button>
+                        )
+                      })}
+                    </div>
+                  </div>
+                </div>
+
+                {activeExtraFilterCount > 0 && (
+                  <div className="mt-3 flex justify-end border-t border-white/[0.07] pt-2.5">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setGenderFilter('ALL')
+                        setAmountFilter('ALL')
+                      }}
+                      className="text-xs font-semibold text-amber-200 underline underline-offset-4 transition hover:text-amber-100"
+                    >
+                      Clear gender &amp; amount filters
+                    </button>
+                  </div>
+                )}
+              </div>
+            </motion.div>
+          )}
+        </AnimatePresence>
+
+        {/* Active Extra Filter Chips (when panel is collapsed) & Filtered Count */}
+        {students.length > 0 && (hasAnyFilter || (!filtersOpen && activeExtraFilterCount > 0)) && (
+          <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-400">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span>
+                Showing{' '}
+                <strong className="font-mono-num text-slate-200">{filteredStudents.length}</strong>{' '}
+                of <strong className="font-mono-num text-slate-200">{stats.total}</strong>
+              </span>
+
+              {!filtersOpen && genderFilter !== 'ALL' && (
+                <button
+                  type="button"
+                  onClick={() => setGenderFilter('ALL')}
+                  className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-medium transition hover:brightness-110 ${
+                    genderFilter === 'M'
+                      ? 'border-sky-300/35 bg-sky-400/12 text-sky-200'
+                      : 'border-pink-300/35 bg-pink-400/12 text-pink-200'
+                  }`}
+                >
+                  {genderFilter === 'M' ? 'Boys' : 'Girls'}
+                  <X className="h-3 w-3" />
+                </button>
+              )}
+
+              {!filtersOpen && typeof amountFilter === 'number' && (
+                <button
+                  type="button"
+                  onClick={() => setAmountFilter('ALL')}
+                  className="font-mono-num inline-flex items-center gap-1 rounded-full border border-emerald-300/35 bg-emerald-400/12 px-2 py-0.5 text-[11px] font-medium text-emerald-200 transition hover:brightness-110"
+                >
+                  ₹{amountFilter} paid
+                  <X className="h-3 w-3" />
+                </button>
+              )}
+            </div>
+
+            {hasAnyFilter && (
+              <button
+                type="button"
+                onClick={resetAllFilters}
+                className="font-semibold text-amber-200/90 transition hover:text-amber-100"
+              >
+                Reset all
+              </button>
+            )}
+          </div>
+        )}
 
         {/* Inline Error Toast */}
         <AnimatePresence>
@@ -557,14 +834,13 @@ export function CrFundManager({
           ) : filteredStudents.length === 0 ? (
             <div className="rounded-2xl border border-white/[0.08] bg-white/[0.02] px-5 py-10 text-center">
               <p className="text-sm font-medium text-slate-300">
-                No classmates match &ldquo;{query}&rdquo; in {filter.toLowerCase()} view.
+                {query.trim()
+                  ? `No classmates match “${query.trim()}” with the active filters.`
+                  : 'No classmates match the selected filters.'}
               </p>
               <button
                 type="button"
-                onClick={() => {
-                  setQuery('')
-                  setFilter('ALL')
-                }}
+                onClick={resetAllFilters}
                 className="mt-3 text-xs font-semibold text-amber-200 underline underline-offset-4 hover:text-amber-100"
               >
                 Reset filters
